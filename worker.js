@@ -1,0 +1,108 @@
+import {DurableObject} from 'cloudflare:workers'
+import menu from './menu.js'
+import {change, check, visible} from './kitchen.js'
+
+const paths=new Set(['/state','/login','/logout','/favorite','/order','/dish','/status'])
+const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
+  'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
+}})
+const cookie=(id,seconds)=>`__Host-kitty=${id}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=${seconds}`
+const digest=async value=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
+
+export default {
+  fetch(request,env){
+    const url=new URL(request.url)
+    if(!paths.has(url.pathname))return new Response('Not found',{status:404})
+    if(request.method==='POST' && request.headers.get('Origin')!==url.origin)
+      return respond({},403)
+    return env.KITCHEN.getByName('couple').fetch(request)
+  }
+}
+
+export class Kitchen extends DurableObject {
+  constructor(ctx,env){
+    super(ctx,env)
+    this.sql=ctx.storage.sql
+    this.sql.exec('CREATE TABLE IF NOT EXISTS records (kind TEXT,id INTEGER,body TEXT,PRIMARY KEY(kind,id))')
+    this.sql.exec('CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY,role TEXT,expires INTEGER)')
+    this.sql.exec('CREATE TABLE IF NOT EXISTS failures (role TEXT PRIMARY KEY, since INTEGER, n INTEGER)')
+    if(!this.meta())ctx.storage.transactionSync(()=>{
+      for(const dish of menu)this.put('dish',dish)
+      this.put('meta',{id:1,version:1,favorites:[]})
+    })
+  }
+  meta(){
+    const row=this.sql.exec("SELECT body FROM records WHERE kind='meta' AND id=1").toArray()[0]
+    return row&&JSON.parse(row.body)
+  }
+  put(kind,item){
+    this.sql.exec('INSERT OR REPLACE INTO records VALUES(?,?,?)',kind,item.id,JSON.stringify(item))
+  }
+  read(meta){
+    const list=(kind,order)=>this.sql.exec('SELECT body FROM records WHERE kind=? ORDER BY id '+order,kind).toArray().map(row=>JSON.parse(row.body))
+    const dishes=list('dish','ASC')
+    return {...meta,menu:[...dishes.slice(menu.length).reverse(),...dishes.slice(0,menu.length)],orders:list('order','DESC')}
+  }
+  async login(b){
+    const passwords={guest:this.env.GUEST_PASSWORD,chef:this.env.CHEF_PASSWORD}
+    check(Object.values(passwords).every(p=>p?.length>=12)&&passwords.guest!==passwords.chef,503)
+    check(['guest','chef'].includes(b.role)&&typeof b.password==='string')
+    const [given,expected]=await Promise.all([digest(b.password),digest(passwords[b.role])])
+    const now=Date.now()
+    const row=this.sql.exec('SELECT since,n FROM failures WHERE role=?',b.role).toArray()[0]
+    const window=row&&now-row.since<60000?row:{since:now,n:0}
+    check(window.n<12,429)
+    if(!crypto.subtle.timingSafeEqual(given,expected)){
+      this.sql.exec('INSERT OR REPLACE INTO failures VALUES(?,?,?)',b.role,window.since,window.n+1)
+      return respond({},401)
+    }
+    this.sql.exec('DELETE FROM sessions WHERE expires<=?',now)
+    const id=crypto.randomUUID()
+    this.sql.exec('INSERT INTO sessions VALUES(?,?,?)',id,b.role,now+604800000)
+    return respond({ok:true},200,cookie(id,604800))
+  }
+  async fetch(req){
+    try{
+      const url=new URL(req.url),path=url.pathname
+      const token=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-kitty=([a-f0-9-]+)/)?.[1]||''
+      let b
+      if(req.method==='POST'){
+        check(req.headers.get('Content-Type')==='application/json',403)
+        check(Number(req.headers.get('Content-Length')??Infinity)<=64000,413)
+        b=await req.json()
+        check(b&&typeof b==='object')
+        if(path==='/login')return await this.login(b)
+        if(path==='/logout'){
+          this.sql.exec('DELETE FROM sessions WHERE token=?',token)
+          return respond({ok:true},200,cookie('',0))
+        }
+      }
+      const role=token&&this.sql.exec('SELECT role FROM sessions WHERE token=? AND expires>?',token,Date.now()).toArray()[0]?.role
+      if(req.method==='GET'&&path==='/state'){
+        if(!role)return respond({role:null})
+        const meta=this.meta()
+        if(url.searchParams.get('v')===String(meta.version)&&url.searchParams.get('role')===role)
+          return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})
+        return respond({...visible(this.read(meta),role),role})
+      }
+      check(req.method==='POST',405)
+      check(role,401)
+      // All reads and writes below are synchronous within one object.
+      this.ctx.storage.transactionSync(()=>{
+        const meta=this.meta(),s=this.read(meta)
+        change(s,role,path,b)
+        if(s.version===meta.version)return
+        if(path==='/dish')this.put('dish',b.id?s.menu.find(d=>d.id===b.id):s.menu[0])
+        if(path==='/order')this.put('order',s.orders[0])
+        if(path==='/status')this.put('order',s.orders.find(o=>o.id===b.id))
+        this.put('meta',{id:1,version:s.version,favorites:s.favorites})
+      })
+      return respond({ok:true})
+    }catch(e){
+      if(typeof e==='number')return respond({},e)
+      if(e instanceof SyntaxError||e instanceof TypeError)return respond({},400)
+      console.error(e.message)
+      return respond({},500)
+    }
+  }
+}

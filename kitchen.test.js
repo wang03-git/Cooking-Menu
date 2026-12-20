@@ -13,8 +13,16 @@ test('two accounts, kitchen permissions, recipe snapshots and order sync',async 
   t.after(()=>{child.kill();rmSync(dir,{recursive:true,force:true})})
   const port=(await once(child.stdout,'data'))[0].toString().match(/port: (\d+)/)[1]
   const url='http://127.0.0.1:'+port+'/'
+  await exercise(url,guest,chef)
+})
+
+if(process.env.TEST_LOCAL_WORKER)test('Cloudflare local two-role workflow',async()=>{
+  await exercise('http://127.0.0.1:8791/',process.env.GUEST_PASSWORD,process.env.CHEF_PASSWORD)
+})
+
+async function exercise(url,guest,chef){
   async function post(path,data,cookie='',code=200){
-    const r=await fetch(url+path,{method:'POST',headers:{cookie,'content-type':'application/json'},body:JSON.stringify(data)})
+    const r=await fetch(url+path,{method:'POST',headers:{cookie,origin:new URL(url).origin,'content-type':'application/json'},body:JSON.stringify(data)})
     assert.equal(r.status,code,path)
     return r.headers.get('set-cookie')?.split(';')[0]
   }
@@ -46,4 +54,4 @@ test('two accounts, kitchen permissions, recipe snapshots and order sync',async 
   }
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
-})
+}

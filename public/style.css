@@ -95,3 +95,10 @@ h2{font-size:21px}.cats{gap:7px;margin:12px 0 15px}.cats button{font-size:14px;p
 dialog,section{padding:17px}.line img{width:44px}.line{font-size:14px}.pill{padding:6px 10px}
 article footer{flex-wrap:wrap}
 }
+.login details{font-size:14px;color:#77512e}
+.login summary{cursor:pointer}
+.login details p{text-align:left}
+@media(display-mode:standalone){
+  header{padding-top:env(safe-area-inset-top)}
+  .login{margin-top:max(5vh,env(safe-area-inset-top))}
+}

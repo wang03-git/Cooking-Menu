@@ -33,3 +33,17 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 ## 测试
 
 执行 `node --test`，使用临时数据库验证双角色权限、收藏、下单去重、下架、菜谱快照和订单进度。
+
+## Cloudflare 免费套餐与 iPhone 安装
+
+云端入口是 worker.js。静态资源和接口使用同一域名。一个 SQLite Durable Object 保存两个账号的菜单、订单、收藏和会话。云端首次启动会导入示例菜单，本机测试订单不会上传。部署时保持 Worker 名、绑定、类名及对象名称不变，以继续使用同一数据库。
+
+1. 使用 Node 24 和 npm，在项目根目录运行 `npx wrangler@4 login --scopes account:read user:read workers_scripts:write`。
+2. 在受保护的本地文件 data/cloud.json 中设置 GUEST_PASSWORD 和 CHEF_PASSWORD 两个 JSON 字段。分别使用不同的随机密码，每个至少 12 位。该文件不要提交或放入 public。
+3. 运行 `npx wrangler@4 deploy --secrets-file data/cloud.json`。首次使用需注册免费的 workers.dev 子域名。只选 Workers Free。不要在已有同名项目上覆盖部署。
+4. 两部 iPhone 用 Safari 打开部署返回的 HTTPS 地址，点分享 → 添加到主屏幕 → 如有「作为网页 App 打开」则开启 → 添加。各自从桌面图标进入，选择宝贝或大厨并登录。不要使用局域网测试二维码。
+5. 一部用 Wi-Fi，另一部用蜂窝网络，保持应用在前台。下单后等约 3 秒，检查接单台，再反向检查制作进度和修改菜品后的菜单。需要联网，不提供后台通知。
+
+菜品和教程由大厨在界面内保存，随后自动同步。历史订单使用下单时的版本。修改程序代码后需再次运行部署命令，再重新打开应用获取新界面。仅推送 GitHub 不会自动部署。免费额度耗尽时服务可能暂时不可用。
+
+本地验证使用独立测试密码和空白存储。将两项密码写入本地 .dev.vars，运行 `npx wrangler@4 dev --local --port 8791 --persist-to .wrangler/test-1`，在另一终端执行 `TEST_LOCAL_WORKER=1 node --env-file=.dev.vars --test kitchen.test.js`。每次重测请更换空白测试目录，避免上次数据影响断言。
