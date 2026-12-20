@@ -1,0 +1,168 @@
+const $=s=>document.querySelector(s), modal=$('dialog')
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const paths={
+ cat:'M3 12V3l6 4q3-1 6 0l6-4v10q0 8-9 8t-9-9 M8 12v1m8-1v1m-5 3q1 1 2 0',
+ heart:'M12 21 3 12C-3 4 7-1 12 6 17-1 27 4 21 12Z',
+ clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
+ bag:'M4 7h16l1 14H3ZM8 9V6a4 4 0 0 1 8 0v3',
+ order:'M6 4H4v18h16V4h-2 M8 2h8v4H8ZM8 11h8m-8 5h6',
+ food:'M2 13h20M3 13q2 8 9 8t9-8M7 9q-2-2 0-5m5 5q-2-2 0-7m5 7q-2-2 0-5',
+ down:'M6 9l6 6 6-6',close:'M6 6l12 12M6 18 18 6',plus:'M4 12h16M12 4v16',minus:'M4 12h16'
+}
+const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[k]}"/></svg>`
+const button=(act,title,cls='',label='')=>`<button type="button" data-act="${act}" class="${cls}" ${label?'aria-label="'+esc(label)+'"':''}>${title}</button>`
+const pic=d=>`<img src="/${d.pic}.webp" alt="">`
+const logo=`<strong><i>${icon('cat')}</i>喵喵小厨</strong>`
+const statuses=['待接单','制作中','已做好']
+let state={},chef=false,page='menu',cat='全部',cart={},note='',timer,busy=false,editing,key,seq=0
+function tell(msg){
+  ;(modal.open?modal:document.body).append($("#toast"))
+  $('#toast').textContent=msg
+  clearTimeout(timer)
+  timer=setTimeout(()=>$('#toast').textContent='',2800)
+}
+function show(html){
+  document.body.append($("#toast"))
+  modal.innerHTML=button('close',icon('close'),'close','关闭')+html
+  if(!modal.open)modal.showModal()
+  modal.scrollTop=0
+}
+async function refresh(force=false){
+  const request=++seq
+  try{
+    const response=await fetch('/state')
+    if(!response.ok)throw Error()
+    const next=await response.json()
+    if(request!==seq)return
+    $('#offline').hidden=true
+    if(!force&&next.role===state.role&&next.version===state.version)return
+    if(next.role!==state.role){
+      modal.close()
+      cart={};note='';key=null;cat='全部'
+      chef=next.role==='chef'
+      page=chef?'orders':'menu'
+    }
+    state=next
+    for(const id in cart)if(!state.menu?.some(d=>d.id==id)){
+      delete cart[id];modal.close();tell('菜品已下架，餐袋已更新')
+    }
+    render()
+    if(cartOpen())bag()
+  }catch(e){$('#offline').hidden=false;console.error(e)}
+}
+async function post(path,data={},after=()=>{}){
+  if(busy)return
+  busy=true
+  try{
+    const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+    if(!r.ok){
+      tell(({401:path==='login'?'密码不正确':'请重新登录',409:'内容已更新，请重新打开',429:'请稍后再试'})[r.status]||'操作失败，请检查填写内容')
+    }else{modal.close();after()}
+    await refresh(true)
+  }catch{tell('网络异常，请重试')}
+  finally{busy=false}
+}
+const chosen=()=>state.menu.filter(d=>cart[d.id])
+function step(d){
+  const n=cart[d.id]
+  return `<div class="step">${n?button('minus:'+d.id,icon('minus'),'round light','减少'+d.name)+n:''}${button('plus:'+d.id,icon('plus'),'round','添加'+d.name)}</div>`
+}
+function card(d){
+  const liked=state.favorites.includes(d.id)
+  return `<article>
+    <button class="photo" data-act="detail:${d.id}" aria-label="查看${esc(d.name)}">${pic(d)}</button>
+    ${chef?'':button('fav:'+d.id,icon('heart'),'fav '+(liked?'liked':''),liked?'取消收藏':'收藏')}
+    <h3>${esc(d.name)}</h3><small>${esc(d.desc)}</small>
+    <footer><span>${icon('clock')}${d.time} 分钟</span>${chef?button('edit:'+d.id,d.active?'编辑':'已下架 · 编辑','pill'):step(d)}</footer>
+  </article>`
+}
+function order(o){
+  return `<section><footer><b>订单 #${o.id} · ${new Date(o.date).toLocaleString('zh-CN')}</b><mark>${statuses[o.status]}</mark></footer>
+    ${o.items.map((d,i)=>`<div class="line">${pic(d)}<b>${esc(d.name)} × ${d.qty}</b>${chef?button('recipe:'+o.id+':'+i,'制作教程','pill'):''}</div>`).join('')}
+    ${o.note?'<p>留言 · '+esc(o.note)+'</p>':''}
+    ${chef&&o.status<2?button('status:'+o.id+':'+(o.status+1),o.status?'做好啦':'接单并开始制作','primary'):''}</section>`
+}
+function render(){
+  if(!state.role){
+    $('#root').innerHTML=`<main class="login">${pic({pic:0})}${logo}<p>两个人的小厨房</p><form id="login"><select name="role" aria-label="身份"><option value="guest">宝贝 · 我要点餐</option><option value="chef">大厨 · 我要做饭</option></select><input name="password" type="password" required placeholder="输入专属密码" autocomplete="current-password"><button class="primary">进入厨房</button></form></main>`
+    if(state.demo)post('login',{role:'guest'})
+    return
+  }
+  const tabs=[['menu','food',chef?'菜品管理':'点餐'],['orders','order',chef?'接单台':'我的订单']]
+  if(!chef)tabs.push(['likes','heart','收藏'])
+  const cats=['全部',...new Set(state.menu.map(d=>d.category).filter(c=>c!=='全部'))]
+  if(!cats.includes(cat))cat='全部'
+  const items=state.menu.filter(d=>page==='likes'?state.favorites.includes(d.id):cat==='全部'||d.category===cat)
+  const count=Object.values(cart).reduce((a,b)=>a+b,0)
+  $('#root').innerHTML=`<header><div>${logo}<nav>${tabs.map(([p,k,t])=>button(p,icon(k)+t,page===p?'on':'')).join('')}</nav>
+    ${button('profile',icon('cat')+(chef?'大厨':'宝贝')+icon('down'),'profile')}</div></header>
+    <main>${page==='menu'&&!chef?`<aside><div><b>♥ &nbsp; KITTY KITCHEN</b><h1>宝贝，今天想吃什么？</h1>你负责点单，我负责把爱做成饭。</div>${pic({pic:0})}</aside>`:''}
+    ${page==='orders'?`<h2>${chef?'接单台':'我的订单'}</h2>${state.orders.map(order).join('')||empty('还没有订单')}`:
+    `<div class="title"><h2>${page==='likes'?'我的收藏':chef?'菜品管理':'今日菜单'}</h2>${chef?button('edit',icon('plus')+'新增菜品','pill'):''}</div>
+    ${page==='menu'?'<div class="cats">'+cats.map((c,i)=>button('cat:'+i,esc(c),c===cat?'on':'')).join('')+'</div>':''}
+    <div class="grid">${items.map(card).join('')||empty('点一下爱心，收藏喜欢的菜')}</div>`}
+    ${count?button('bag',icon('bag')+' 已选 '+count+' 份　 查看餐袋 →','bag'):''}</main>`
+  function empty(t){return '<center>'+pic({pic:0})+'<p>'+t+'</p></center>'}
+}
+const cartOpen=()=>modal.open&&$('#order')
+function bag(){
+  if(!chosen().length)return modal.close()
+  show(`<h2>我的餐袋</h2>${chosen().map(d=>`<div class="line">${pic(d)}<b>${esc(d.name)}</b>${step(d)}</div>`).join('')}
+    <form id="order"><label>给大厨留言<textarea maxlength="200" placeholder="比如，今天想多加一个蛋～">${esc(note)}</textarea></label><button class="primary">确认下单</button></form>`)
+}
+function detail(d,live){
+  show(`<div class="detail">${pic(d)}<h2>${esc(d.name)}</h2>${d.time} 分钟 · ${esc(d.category)}<p>${esc(d.desc)}</p></div>
+    ${chef?`<h3>食材</h3><p>${esc(d.ingredients)}</p><h3>制作步骤</h3><ol>${d.steps.split('\n').filter(Boolean).map(t=>'<li>'+esc(t)+'</li>').join('')}</ol>${live?button('edit:'+d.id,'编辑菜谱','primary'):''}`:button('add:'+d.id,'加入餐袋','primary')}`)
+}
+function edit(d={pic:0,time:20,active:true}){
+  editing=d
+  const field=(k,t,n,area=false)=>`<label>${t}${area?`<textarea name="${k}" maxlength="${n}" required>${esc(d[k])}</textarea>`:`<input name="${k}" maxlength="${n}" value="${esc(d[k])}" ${k==='time'?'type="number" min="1" max="999"':''} ${k==='desc'?'':'required'}>`}</label>`
+  show(`<h2>${d.id?'编辑菜谱':'新增菜品'}</h2><form id="dish">
+    ${field('name','菜名',30)}<div class="pair">${field('category','分类',10)}${field('time','用时（分钟）',3)}</div>
+    ${field('desc','简介',80)}封面<div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
+    ${field('ingredients','食材和用量',1000,true)}${field('steps','制作步骤（每行一步）',5000,true)}
+    <label><input type="checkbox" name="active" ${d.active?'checked':''}> 在菜单上架</label><button class="primary">保存菜谱</button></form>`)
+}
+document.addEventListener('click',e=>{
+  const act=e.target.closest('[data-act]')?.dataset.act
+  if(!act||busy)return
+  const [a,x,y]=act.split(':'),id=Number(x),d=state.menu.find(item=>item.id===id)
+  switch(a){
+    case 'close':return modal.close()
+    case 'profile':return show(`<h2>${chef?'大厨':'宝贝'}</h2>${state.demo?'<p>本机体验模式</p>'+button('switch',chef?'切换到宝贝点餐':'切换到大厨接单','primary'):button('logout','退出登录','primary')}`)
+    case 'switch':return post('login',{role:chef?'guest':'chef'})
+    case 'logout':return post('logout')
+    case 'detail':return detail(d,true)
+    case 'recipe':return detail(state.orders.find(o=>o.id===id).items[+y],false)
+    case 'status':return post('status',{id,status:+y})
+    case 'edit':return edit(d)
+    case 'fav':return post('favorite',{id})
+    case 'bag':return bag()
+    case 'cat':cat=[...document.querySelectorAll('.cats button')][id].textContent;break
+    case 'add':modal.close()
+    case 'plus':case 'minus':
+      if(a!=='minus'&&cart[id]>=20)return tell('每道菜最多 20 份')
+      cart[id]=(cart[id]||0)+(a==='minus'?-1:1)
+      key=null
+      if(cartOpen())bag()
+      break
+    default:page=a;cat='全部';window.scrollTo(0,0)
+  }
+  render()
+})
+document.addEventListener('input',e=>{if(cartOpen()){note=e.target.value;key=null}})
+document.addEventListener('submit',e=>{
+  e.preventDefault()
+  const b=Object.fromEntries(new FormData(e.target))
+  if(e.target.id==='login')post('login',b)
+  if(e.target.id==='dish')post('dish',{...editing,...b,time:+b.time,pic:+b.pic,active:!!b.active},()=>tell('菜谱已保存'))
+  if(e.target.id==='order'){
+    key??=crypto.randomUUID()
+    post('order',{key,note,items:chosen().map(({id})=>({id,qty:cart[id]}))},()=>{
+      cart={};key=null;note='';page='orders';tell('已下单，等大厨接单啦！')
+    })
+  }
+})
+refresh()
+setInterval(()=>{if(!busy&&!document.hidden)refresh()},3000)
+window.addEventListener('focus',()=>refresh())
