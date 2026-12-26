@@ -253,7 +253,7 @@ modal.addEventListener('close',()=>{
 })
 function importer(link,source='',ai=false,fallback={}){
   show(`<h2>${link?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
-    ${fallback.warning?`<p class="warn" role="status">${esc(fallback.warning)}</p><a href="${esc(source)}" target="_blank" rel="noopener noreferrer">打开原笔记查看并截图 ↗</a>`:''}
+    ${fallback.warning?`<p class="warn" role="status">${esc(fallback.warning)}</p>${fallback.sourceUrl?`<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">打开原笔记查看并截图 ↗</a>`: ''}`:''}
     <label>小红书分享链接或口令${link?'':'（选填）'}<textarea id="source" name="link" maxlength="16000" ${link?'required':''} placeholder="可粘贴完整分享文案和链接">${esc(source)}</textarea></label>
     ${link?button('fallback','改用正文或截图','pill'):`<label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="6" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……">${esc(fallback.text)}</textarea></label>
     <label>相册或截图（最多 5 张）<input type="file" multiple accept="image/*" name="gallery"></label>
@@ -282,7 +282,11 @@ async function parseForm(form){
     if(!r.ok)throw Error(r.status===413?'请分批导入，每批最多 12 道。':'请检查小红书链接和图片格式，或稍后再试')
     const result=await r.json()
     if(!modal.open||!form.isConnected)return
-    if(result.fallback)return importer(false,result.sourceUrl,!!b.ai,result)
+    if(result.fallback){
+      // During rollout an older Worker may only return the warning.
+      const source=result.sourceUrl||b.link
+      return importer(false,source,!!b.ai,result)
+    }
     drafts=result.drafts
     review(result.warning)
   }catch(e){msg.textContent=e.message}
