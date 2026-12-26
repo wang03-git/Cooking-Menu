@@ -3,7 +3,7 @@ import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {change, check, visible} from './kitchen.js'
 
-const paths=new Set(['/state','/login','/logout','/favorite','/order','/dish','/status'])
+const paths=new Set(['/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -97,7 +97,7 @@ export class Kitchen extends DurableObject {
         if(path==='/dish')this.put('dish',b.id?s.menu.find(d=>d.id===b.id):s.menu[0])
         if(path==='/order')this.put('order',s.orders[0])
         if(path==='/status')this.put('order',s.orders.find(o=>o.id===b.id))
-        this.put('meta',{id:1,version:s.version,favorites:s.favorites})
+        this.put('meta',{id:1,version:s.version,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
       })
       return respond({ok:true})
     }catch(e){

@@ -1,3 +1,20 @@
+import {modes,scenes,spice,portions,avoid} from './public/options.js'
+import {shopping} from './prep.js'
+
+function choice(value,list){
+  if(value===undefined)return list[0]
+  check(list.includes(value))
+  return value
+}
+
+function options(o={}){
+  check(o && typeof o==='object' && !Array.isArray(o))
+  const exclusions=o.avoid??[]
+  check(Array.isArray(exclusions)&&exclusions.every(v=>avoid.includes(v)))
+  return {spice:choice(o.spice,spice),portion:choice(o.portion,portions),
+    extra:field(o.extra??'',60,true),avoid:[...new Set(exclusions)],note:field(o.note??'',80,true)}
+}
+
 export function check(ok,status=400){if(!ok)throw status}
 function field(v,max=100,optional=false){
   check(typeof v==='string' && v.length<=max && (optional||v.trim()))
@@ -10,19 +27,34 @@ export function change(s,role,path,b){
     check(Array.isArray(b.items)&&b.items.length>0&&b.items.length<=100)
     const key=field(b.key)
     if(s.orders.some(o=>o.key===key))return
-    const items=b.items.map(({id,qty})=>{
+    check(s.kitchen?.mode!==modes[2],423)
+    const scheduled=b.scheduled??null
+    check(scheduled===null||(Number.isSafeInteger(scheduled)&&scheduled>Date.now()&&scheduled<=8640000000000000),422)
+    const scene=choice(b.scene,scenes)
+    check(new Set(b.items.map(i=>i.id)).size===b.items.length)
+    const items=b.items.map(({id,qty,options:custom})=>{
       const dish=find(id)
       check(dish?.active && Number.isInteger(qty)&&qty>=1&&qty<=20)
-      return {...dish,qty}
+      return {...dish,qty,options:options(custom)}
     })
-    s.orders.unshift({id:s.orders.length+1,key,items,note:field(b.note,200,true),date:Date.now(),status:0})
+    s.orders.unshift({id:s.orders.length+1,key,items,scheduled,scene,note:field(b.note,200,true),date:Date.now(),status:0})
   }else if(path==='/favorite'){
     check(role==='guest',403)
     check(find(b.id)?.active)
     s.favorites=s.favorites.includes(b.id)?s.favorites.filter(id=>id!==b.id):[...s.favorites,b.id]
   }else{
     check(role==='chef',403)
-    if(path==='/status'){
+    if(path==='/kitchen'){
+      check(b.revision===(s.kitchen?.revision??0),409)
+      s.kitchen={mode:choice(b.mode,modes),announcement:field(b.announcement,120,true),revision:b.revision+1}
+    }else if(path==='/prep'){
+      check(typeof b.ready==='boolean')
+      check(shopping(s.orders).some(i=>i.key===b.key),409)
+      const prepared=new Set(s.prepared)
+      if(b.ready)prepared.add(b.key)
+      else prepared.delete(b.key)
+      s.prepared=[...prepared]
+    }else if(path==='/status'){
       const order=s.orders.find(o=>o.id===b.id)
       check(order && order.status<2 && b.status===order.status+1,409)
       order.status++
@@ -37,10 +69,19 @@ export function change(s,role,path,b){
       }
     }else throw 404
   }
+  if(path==='/order'||path==='/status'){
+    const keys=new Set(shopping(s.orders).map(i=>i.key))
+    s.prepared=(s.prepared||[]).filter(k=>keys.has(k))
+  }
   s.version++
 }
 
 export function visible(s,role){
+  s.kitchen??={mode:modes[0],announcement:'',revision:0}
+  if(role==='chef'){
+    s.shopping=shopping(s.orders).map(i=>({...i,ready:s.prepared?.includes(i.key)??false}))
+  }
+  delete s.prepared
   if(role==='guest'){
     s.menu=s.menu.filter(d=>d.active)
     for(const d of [...s.menu,...s.orders.flatMap(o=>o.items)]){

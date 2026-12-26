@@ -53,3 +53,15 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 主入口 https://wtwcym.hellokitty-kitchen.workers.dev 通过服务绑定调用原应用。原数据库继续使用。旧后缀已更换，请从新网址重新添加到 iPhone 主屏幕。账号 cym 为宝贝，wtw 为大厨。正式环境仅接受账号和密码，角色由服务端决定。旧会话需重新登录。
 
 应用更新时部署原 Worker 即可。只在首次启动或修改入口配置时执行 `npx wrangler@4 deploy -c wrangler.alias.jsonc`。新入口不保存密码或订单。
+
+## 需求文档与迭代
+
+[Google Docs 原文](https://docs.google.com/document/d/1_Xggpsq69IF6K7dQrD4cOTRcNPD0h_x0yvcl4yCav7g/edit) 单向导出为 [docs/requirements.md](docs/requirements.md)。该文件是源文档的镜像，不在 GitHub 手工编辑。原文中的候选功能、字段示例与当前版本可能存在差别。文档更新不执行代码、不自动部署。
+
+独立的 yaoyao-doc-sync 定时任务每分钟尝试一次。使用 `npx wrangler@4 deploy -c sync/wrangler.jsonc` 部署，设置该任务专属的 GITHUB_TOKEN 加密变量，令牌仅授予 Cooking-Menu 仓库 Contents 读写权限。不要把令牌放在点餐服务、仓库或 Google 文档里。任务没有公开 HTTP 入口。源文档必须允许凭链接读取。更改权限、导出失败或令牌过期时保留现有副本，可在 Cloudflare 日志查看错误并恢复权限。内容相同跳过提交，更新时校验原文件 SHA。同步为分钟级轮询，受 Google 导出缓存和网络延迟影响。原生评论和修订历史不在 Markdown 内。
+
+### 首轮已开发功能
+
+- 大厨在接单台管理厨房状态和公告，查看待接单与制作中数量。营业中与备菜中允许提交，休息打烊只暂停新单，原订单可继续处理。
+- 餐袋支持按设备当地时间预约、选择用餐场景。每道菜可选择辣度、分量、加料和忌口，同一道菜的所有份数共用一份设置。未提交内容保存在当前浏览器，提交成功或主动退出后清除。
+- 接单台的备料清单按未完成订单的菜谱快照和份数合并同名同单位食材，可勾选并复制待采购项。使用顿号、逗号、分号或换行分隔食材，例如「番茄 2 个、鸡蛋 1 个」。分量和加料没有固定换算比例，须对照订单手动调整。总需求改变时对应勾选会清除。清单只对大厨可见。

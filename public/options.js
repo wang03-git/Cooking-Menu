@@ -1,0 +1,5 @@
+export const modes=['营业中','备菜中','休息打烊']
+export const scenes=['日常用餐','早餐','午餐','晚餐','夜宵','约会','纪念日']
+export const spice=['按原味','不辣','微辣','中辣','特辣']
+export const portions=['标准','小份','加量']
+export const avoid=['不要葱','不要姜','不要蒜','不要香菜','少油','少盐']

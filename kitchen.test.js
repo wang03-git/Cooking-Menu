@@ -53,6 +53,35 @@ async function exercise(url,guest,chef){
     assert.equal(o.status,status)
     assert.equal(o.items[0].steps,undefined)
   }
+  const settings={mode:'休息打烊',announcement:'周五见',revision:0}
+  await post('kitchen',settings,g,403)
+  await post('kitchen',settings,c)
+  assert.equal((await read(g)).kitchen.announcement,'周五见')
+  const options={spice:'微辣',portion:'加量',extra:'蛋',avoid:['少盐'],note:'不加葱'}
+  const meal={scheduled:Date.now()+3600000,scene:'晚餐',items:[{id:2,qty:2,options}],key:'meal',note:''}
+  await post('order',meal,g,423)
+  await post('kitchen',settings,c,409)
+  await post('kitchen',{...settings,mode:'备菜中',revision:1},c)
+  await post('order',{...meal,scheduled:1},g,422)
+  await post('order',{...meal,items:[{id:2,qty:1,options:{spice:'random'}}]},g,400)
+  await post('order',meal,g)
+  const work=await read(c)
+  assert.deepEqual(work.orders[0].items[0].options,options)
+  assert.equal(work.orders[0].scheduled,meal.scheduled)
+  assert.equal(work.orders[0].scene,'晚餐')
+  assert.equal((await read(g)).shopping,undefined)
+  const tomato=work.shopping.find(i=>i.text==='番茄 4 个')
+  assert.ok(tomato)
+  const pick={key:tomato.key,ready:true}
+  await post('prep',pick,g,403)
+  await post('prep',pick,c)
+  assert.equal((await read(c)).shopping.find(i=>i.key===pick.key).ready,true)
+  await post('order',{...meal,key:'meal2'},g)
+  const next=(await read(c)).shopping.find(i=>i.text==='番茄 8 个')
+  assert.equal(next.ready,false)
+  await post('prep',pick,c,409)
+  for(const id of [2,3])for(const status of [1,2])await post('status',{id,status},c)
+  assert.deepEqual((await read(c)).shopping,[])
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }
