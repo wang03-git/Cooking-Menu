@@ -4,7 +4,7 @@ export function safeLink(value,images=false){
   try{
     const u=new URL(value)
     const domains=images?['xhscdn.com']:['xiaohongshu.com','xhslink.com']
-    return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&domains.some(d=>u.hostname===d||u.hostname.endsWith('.'+d))
+    return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(domains.some(d=>u.hostname===d||u.hostname.endsWith('.'+d))||(!images&&['www.rednote.com','rednote.com'].includes(u.hostname)))
   }catch{return false}
 }
 export function imageType(bytes){
@@ -15,15 +15,16 @@ export function imageType(bytes){
 }
 async function download(link,images=false){
   const signal=AbortSignal.timeout(6000)
-  for(let i=0;i<4;i++){
+  for(let i=0;i<6;i++){
     if(!safeLink(link,images))throw 400
+    if(!images&&/^\/(?:website-login|login|captcha)(?:\/|$)/i.test(new URL(link).pathname))throw 403
     const response=await fetch(link,{redirect:'manual',signal})
     if(response.status>=300&&response.status<400&&response.headers.has('location')){
       await response.body?.cancel()
       link=new URL(response.headers.get('location'),link).href
       continue
     }
-    if(!response.ok)throw 502
+    if(!response.ok)throw response.status
     const reader=response.body.getReader(),out=new Uint8Array(1500000)
     let offset=0
     for(;;){
@@ -45,7 +46,8 @@ async function note(link){
     if(key==='og:image'&&safeLink(value,true))images.push(value)
     if(['og:title','og:description','description'].includes(key))lines.push(value)
   }
-  if(!lines.length||/登录后查看|访问受限|笔记已删除|安全验证/.test(lines.join('')))throw 502
+  if(/登录后查看|访问受限|笔记已删除|安全验证|account exception|sign in to view/i.test(lines.join(' ')))throw 403
+  if(!lines.length)throw 502
   return {text:[...new Set(lines)].join('\n').slice(0,12000),images:[...new Set(images)].slice(0,4)}
 }
 function inline(bytes){
@@ -80,9 +82,17 @@ function localRows(text){
     return row
   })
 }
+// Preserve user-supplied recipe text, excluding the share URL and standard app footer.
+function shareBody(value){
+  return value.replace(/https?:\/\/[^\s，。！、）)】"<>]+/gi,' ')
+    .replace(/复制(?:本条|这条)?(?:信息|链接)?[，, ]*打开(?:【小红书】|小红书).*$/gmu,'')
+    .replace(/.*?发布了(?:一篇|一个)笔记[，, ]*(?:快来看吧[！!]*)?/gu,'')
+    .trim().slice(0,12000)
+}
 export async function parseDrafts(env,b,linkMode){
   if(typeof b.text!=='string'||b.text.length>12000||!Array.isArray(b.images)||b.images.length>5)throw 400
   let text=b.text.trim()
+  if(typeof (b.link??'')!=='string'||(b.link?.length??0)>16000)throw 400
   const link=(b.link||'').match(/https?:\/\/[^\s，。！、）)】"<>]+/i)?.[0]?.replace(/^http:/i,'https:')||''
   if((linkMode&&!link)||(link&&(!safeLink(link)||link.length>2048)))throw 400
   const images=b.images.map(data=>{
@@ -96,7 +106,16 @@ export async function parseDrafts(env,b,linkMode){
     try{
       const result=await note(link)
       text=result.text;remote=result.images
-    }catch{return {fallback:true,warning:'无法读取公开笔记，请粘贴正文或添加截图。'}}
+    }catch(status){
+      const body=shareBody(b.link)
+      const reason=status===403||status===401?'小红书要求登录或验证，未返回公开菜谱。':status===404?'这篇笔记已失效或不可见。':'暂时读不到这篇笔记。'
+      if(!text&&!images.length){
+        if(!/(?:食材|配料|步骤|做法)\s*[：:]|\d+\s*(?:克|毫升|勺|个|分钟)/.test(body)||body.length<18)
+          return {fallback:true,sourceUrl:link,text:body,warning:reason+'请添加菜谱截图或粘贴正文，再生成预览。'}
+        text=body
+      }
+      warning=reason+'已改用你粘贴的内容。'
+    }
   }
   if(!text&&!images.length)throw 400
   if(env.GEMINI_API_KEY&&b.ai===true){
@@ -105,8 +124,8 @@ export async function parseDrafts(env,b,linkMode){
       try{imageType(f.value);images.push(f.value)}catch{}
     }
     try{rows=await recognize(env,text,images)}
-    catch{warning='识别暂时不可用，已切换为正文分栏，请手动核对。'}
-  }else warning='已按正文分栏，图片内容未识别。'
+    catch{warning+='识别暂时不可用，已切换为正文分栏，请手动核对。'}
+  }else warning+='已按正文分栏，图片内容未识别。'
   rows??=localRows(text)
   if(!rows.length)rows=[{}]
   if(rows.length>12)throw 413

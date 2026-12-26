@@ -3,7 +3,13 @@
   "main": "worker.js",
   "compatibility_date": "2026-04-01",
   "workers_dev": true,
-  "preview_urls": false,
+  "preview_urls": true,
+  "observability": {
+    "enabled": true,
+    "issues": {"enabled": true},
+    "logs": {"enabled": true},
+    "traces": {"enabled": true}
+  },
   "assets": {"directory": "./public"},
   "r2_buckets": [{"binding":"MEDIA","bucket_name":"yaoyao-kitchen-media"}],
   "durable_objects": {"bindings": [{"name":"KITCHEN","class_name":"Kitchen"}]},
