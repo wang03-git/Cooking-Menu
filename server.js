@@ -3,12 +3,13 @@ import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto'
 import {mkdirSync,readFileSync,readdirSync} from 'node:fs'
+import {accountRole} from './accounts.js'
 import menu from './menu.js'
 
 const env=process.env, demo=process.argv.includes('--demo')
 const passwords={chef:env.CHEF_PASSWORD,guest:env.GUEST_PASSWORD}
-if(!demo && (!Object.values(passwords).every(p=>p?.length>=12)||passwords.chef===passwords.guest))
-  throw Error('请设置两个不同的密码，每个至少 12 位')
+if(!demo && (!Object.values(passwords).every(p=>p?.length>=8)))
+  throw Error('请设置两个密码，每个至少 8 位')
 const dir=env.DATA_DIR || (demo?'data/demo':'data/live')
 mkdirSync(dir,{recursive:true})
 const db=new DatabaseSync(dir+'/kitchen.sqlite')
@@ -49,7 +50,8 @@ const server=createServer(async(req,res)=>{
     for await(const chunk of req){body+=chunk;check(body.length<40000,413)}
     const b=JSON.parse(body)
     if(path==='/login'){
-      check(['chef','guest'].includes(b.role))
+      if(!demo)b.role=accountRole(b.username,env)
+      check(['chef','guest'].includes(b.role),401)
       const now=Date.now(), recent=(attempts.get(b.role)||[]).filter(t=>now-t<60000)
       check(recent.length<12,429)
       if(!demo&&!timingSafeEqual(hash(String(b.password)),hash(passwords[b.role]))){

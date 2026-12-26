@@ -1,4 +1,5 @@
 import {DurableObject} from 'cloudflare:workers'
+import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {change, check, visible} from './kitchen.js'
 
@@ -45,26 +46,27 @@ export class Kitchen extends DurableObject {
   }
   async login(b){
     const passwords={guest:this.env.GUEST_PASSWORD,chef:this.env.CHEF_PASSWORD}
-    check(Object.values(passwords).every(p=>p?.length>=12)&&passwords.guest!==passwords.chef,503)
-    check(['guest','chef'].includes(b.role)&&typeof b.password==='string')
-    const [given,expected]=await Promise.all([digest(b.password),digest(passwords[b.role])])
+    check(Object.values(passwords).every(p=>p?.length>=8),503)
+    const role=accountRole(b.username,this.env)
+    check(role&&typeof b.password==='string',401)
+    const [given,expected]=await Promise.all([digest(b.password),digest(passwords[role])])
     const now=Date.now()
-    const row=this.sql.exec('SELECT since,n FROM failures WHERE role=?',b.role).toArray()[0]
+    const row=this.sql.exec('SELECT since,n FROM failures WHERE role=?',role).toArray()[0]
     const window=row&&now-row.since<60000?row:{since:now,n:0}
     check(window.n<12,429)
     if(!crypto.subtle.timingSafeEqual(given,expected)){
-      this.sql.exec('INSERT OR REPLACE INTO failures VALUES(?,?,?)',b.role,window.since,window.n+1)
+      this.sql.exec('INSERT OR REPLACE INTO failures VALUES(?,?,?)',role,window.since,window.n+1)
       return respond({},401)
     }
     this.sql.exec('DELETE FROM sessions WHERE expires<=?',now)
-    const id=crypto.randomUUID()
-    this.sql.exec('INSERT INTO sessions VALUES(?,?,?)',id,b.role,now+604800000)
+    const id='2-'+crypto.randomUUID()
+    this.sql.exec('INSERT INTO sessions VALUES(?,?,?)',id,role,now+604800000)
     return respond({ok:true},200,cookie(id,604800))
   }
   async fetch(req){
     try{
       const url=new URL(req.url),path=url.pathname
-      const token=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-kitty=([a-f0-9-]+)/)?.[1]||''
+      const token=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-kitty=(2-[a-f0-9-]+)/)?.[1]||''
       let b
       if(req.method==='POST'){
         check(req.headers.get('Content-Type')==='application/json',403)

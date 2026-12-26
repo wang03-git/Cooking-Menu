@@ -8,7 +8,7 @@ import {randomUUID} from 'node:crypto'
 
 test('two accounts, kitchen permissions, recipe snapshots and order sync',async t=>{
   const dir=mkdtempSync(tmpdir()+'/kitty-')
-  const guest=randomUUID(),chef=randomUUID()
+  const guest=randomUUID(),chef=guest
   const child=spawn(process.execPath,['server.js'],{env:{...process.env,HOST:'127.0.0.1',PORT:'0',DATA_DIR:dir,GUEST_PASSWORD:guest,CHEF_PASSWORD:chef}})
   t.after(()=>{child.kill();rmSync(dir,{recursive:true,force:true})})
   const port=(await once(child.stdout,'data'))[0].toString().match(/port: (\d+)/)[1]
@@ -28,8 +28,9 @@ async function exercise(url,guest,chef){
   }
   const read=async cookie=>(await fetch(url+'state',{headers:{cookie}})).json()
   await post('login',{role:'chef',password:guest},'',401)
-  const g=await post('login',{role:'guest',password:guest})
-  const c=await post('login',{role:'chef',password:chef})
+  await post('login',{username:'wtw',password:'wrong'},'',401)
+  const g=await post('login',{username:'cym',role:'chef',password:guest})
+  const c=await post('login',{username:'wtw',password:chef})
   assert.equal((await read(g)).menu[0].steps,undefined)
   const first=(await read(c)).menu[0]
   await post('dish',first,g,403)

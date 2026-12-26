@@ -57,7 +57,7 @@ async function post(path,data={},after=()=>{}){
   try{
     const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
     if(!r.ok){
-      tell(({401:path==='login'?'密码不正确':'请重新登录',503:'厨房尚未配置登录密码',409:'内容已更新，请重新打开',429:'请稍后再试'})[r.status]||'操作失败，请检查填写内容')
+      tell(({401:path==='login'?'账号或密码不正确':'请重新登录',503:'厨房尚未配置登录密码',409:'内容已更新，请重新打开',429:'请稍后再试'})[r.status]||'操作失败，请检查填写内容')
     }else{modal.close();after()}
     await refresh(true)
   }catch{tell('网络异常，请重试')}
@@ -85,7 +85,7 @@ function order(o){
 }
 function render(){
   if(!state.role){
-    $('#root').innerHTML=`<main class="login">${pic({pic:0})}${logo}<p>两个人的小厨房</p><details><summary>安装到 iPhone 主屏幕</summary><p>在 Safari 打开本页，点分享，选择「添加到主屏幕」，如有「作为网页 App 打开」请开启。添加后从主屏幕登录。</p></details><form id="login"><select name="role" aria-label="身份"><option value="guest">宝贝 · 我要点餐</option><option value="chef">大厨 · 我要做饭</option></select><input name="password" type="password" required placeholder="输入专属密码" autocomplete="current-password"><button class="primary">进入厨房</button></form></main>`
+    $('#root').innerHTML=`<main class="login">${pic({pic:0})}${logo}<p>两个人的小厨房</p><details><summary>安装到 iPhone 主屏幕</summary><p>在 Safari 打开本页，点分享，选择「添加到主屏幕」，如有「作为网页 App 打开」请开启。添加后从主屏幕登录。</p></details><form id="login"><input name="username" aria-label="账号" placeholder="输入账号" required autocomplete="username" autocapitalize="none" spellcheck="false"><input name="password" type="password" required placeholder="输入专属密码" autocomplete="current-password"><button class="primary">进入厨房</button></form></main>`
     if(state.demo)post('login',{role:'guest'})
     return
   }
