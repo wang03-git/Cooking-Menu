@@ -10,6 +10,7 @@ test('skip unchanged exports and update only the expected file with a revision g
       assert.equal(options.headers.Authorization,undefined)
       return new Response(body)
     }
+    assert.equal(options.redirect,'manual')
     assert.equal(new URL(url).pathname,'/repos/wang03-git/Cooking-Menu/contents/docs/requirements.md')
     if(options.method==='PUT'){
       const change=JSON.parse(options.body)

@@ -34,7 +34,8 @@ const messages={
   denied:'GitHub 未授权，请检查令牌是否有效，且已选择 Cooking-Menu 仓库。',
   invalid:'请粘贴完整的 GitHub 细粒度令牌，以 github_pat_ 开头。',
   saved:'保存成功！已通过 GitHub 读取验证。每分钟检查一次，有变化才提交。可以关闭本页。',
-  retry:'暂时无法连接，请稍后重试。',
+  retry:'同步服务暂时不可用，请稍后再试。',
+  network:'手机未能连接同步服务，请检查网络后重试。',
   ready:''
 }
 async function send(path,token){
@@ -42,13 +43,13 @@ async function send(path,token){
     const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Setup-Code':code},body:JSON.stringify({token}),redirect:'error'})
     const result=await r.text()
     return Object.hasOwn(messages,result)?result:'retry'
-  }catch{return 'retry'}
+  }catch{return 'network'}
 }
 function display(result){
   const done=result==='locked'||result==='saved'
   if(done)code=''
   el('note').textContent=messages[result]
-  el('unlock').hidden=done||result==='ready'||!['expired','retry','start'].includes(result)
+  el('unlock').hidden=done||result==='ready'||!['expired','retry','network','start'].includes(result)
   el('panel').hidden=done||!el('unlock').hidden
 }
 async function check(){
@@ -57,16 +58,19 @@ async function check(){
   else{el('note').textContent='请使用专属二维码扫码，或输入设置码。';el('unlock').hidden=false}
   el('open').disabled=false
 }
-el('open').onclick=()=>{code=el('code').value.trim();el('code').value='';check()}
+el('open').onclick=()=>{code=el('code').value.trim()||code;el('code').value='';check()}
 el('save').onclick=async()=>{
   const token=el('value').value.trim()
   if(!/^github_pat_[a-zA-Z0-9_]{25,240}$/.test(token))return display('invalid')
   el('save').disabled=true
   el('note').textContent='正在验证并保存…'
   const result=await send('/save',token)
-  el('value').value=''
-  if(result==='retry')el('note').textContent=messages.retry
-  else display(result)
+  if(result==='retry'||result==='network'){
+    el('note').textContent=messages[result]+' 可直接再次点击保存。'
+  }else{
+    el('value').value=''
+    display(result)
+  }
   el('save').disabled=false
 }
 check()

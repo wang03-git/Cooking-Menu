@@ -26,7 +26,7 @@ export class SyncVault extends DurableObject {
     if(this.env.GITHUB_TOKEN||await this.ctx.storage.get('token'))return 'locked'
     const result=await fetch('https://api.github.com/repos/wang03-git/Cooking-Menu/contents/docs/requirements.md?ref=main',{
       headers:{'User-Agent':'yaoyao-doc-sync',Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},
-      redirect:'error',signal:AbortSignal.timeout(12000)
+      redirect:'manual',signal:AbortSignal.timeout(12000)
     })
     if(!result.ok){await result.body?.cancel();return [401,403,404].includes(result.status)?'denied':'retry'}
     if((await result.json()).path!=='docs/requirements.md')return 'retry'

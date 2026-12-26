@@ -17,7 +17,7 @@ export async function sync(token,request=fetch){
   if(!token)throw Error('GITHUB_TOKEN is not configured')
   const content=await download(request)
   const call=async (url,options={})=>{
-    const r=await request(url,{...options,redirect:'error',signal:AbortSignal.timeout(15000),headers:{
+    const r=await request(url,{...options,redirect:'manual',signal:AbortSignal.timeout(15000),headers:{
       'User-Agent':'yaoyao-doc-sync',Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'
     }})
     if(!r.ok)throw Error('GitHub '+(options.method||'GET')+' HTTP '+r.status)
