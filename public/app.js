@@ -251,19 +251,22 @@ let drafts=[],photos=[]
 modal.addEventListener('close',()=>{
   if(!modal.open){photos=[];drafts=[];editing=null;document.body.append($('#toast'));modal.replaceChildren()}
 })
-function importer(link,source=''){
+function importer(link,source='',ai=false,fallback={}){
   show(`<h2>${link?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
-    <label>小红书分享链接或口令${link?'':'（选填）'}<input id="source" name="link" value="${esc(source)}" maxlength="4096" ${link?'required':''}></label>
-    ${link?button('fallback','改用正文或截图','pill'):`<label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="6" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……"></textarea></label>
+    ${fallback.warning?`<p class="warn" role="status">${esc(fallback.warning)}</p><a href="${esc(source)}" target="_blank" rel="noopener noreferrer">打开原笔记查看并截图 ↗</a>`:''}
+    <label>小红书分享链接或口令${link?'':'（选填）'}<textarea id="source" name="link" maxlength="16000" ${link?'required':''} placeholder="可粘贴完整分享文案和链接">${esc(source)}</textarea></label>
+    ${link?button('fallback','改用正文或截图','pill'):`<label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="6" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……">${esc(fallback.text)}</textarea></label>
     <label>相册或截图（最多 5 张）<input type="file" multiple accept="image/*" name="gallery"></label>
     <label>拍一张<input type="file" accept="image/*" capture="environment" name="camera"></label>`}
     ${state.ai?'<label><input type="checkbox" name="ai"> 使用 Gemini 识别，所选图文将发给 Google，免费服务可能用于改进产品。</label>':'<p>Gemini 尚未连接，可按正文分栏或手动补录图片内容。</p>'}
     ${state.media?'':'<small>云端相册尚未连接，保存时使用内置封面。</small>'}
     <p class="warn" role="status"></p><button class="primary">生成预览</button></form>`)
+  const checkbox=$('#importer [name=ai]')
+  if(checkbox)checkbox.checked=ai
 }
 async function parseForm(form){
   busy=true
-  const msg=form.querySelector('.warn')
+  const msg=form.querySelector('p.warn:last-of-type')
   try{
     const b=Object.fromEntries(new FormData(form)),link=form.dataset.link==='true'
     const files=link?[]:[...form.elements.gallery.files,...form.elements.camera.files]
@@ -279,7 +282,7 @@ async function parseForm(form){
     if(!r.ok)throw Error(r.status===413?'请分批导入，每批最多 12 道。':'请检查小红书链接和图片格式，或稍后再试')
     const result=await r.json()
     if(!modal.open||!form.isConnected)return
-    if(result.fallback){msg.textContent=result.warning;return}
+    if(result.fallback)return importer(false,result.sourceUrl,!!b.ai,result)
     drafts=result.drafts
     review(result.warning)
   }catch(e){msg.textContent=e.message}
@@ -356,7 +359,7 @@ document.addEventListener('click',e=>{
         return post('dish/delete',{id:editing.id,revision:editing.revision},()=>tell('菜品已删除'))
       return
     case 'link':case 'import':return importer(a==='link')
-    case 'fallback':return importer(false,$('#source').value)
+    case 'fallback':return importer(false,$('#source').value,!!$('#importer [name=ai]')?.checked)
     case 'discard':return e.target.closest('.draft').remove()
     case 'saveAll':return saveAll()
     case 'fav':return post('favorite',{id})

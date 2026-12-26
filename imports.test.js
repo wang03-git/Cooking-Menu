@@ -39,3 +39,30 @@ test('public note redirects stay on allowed domains, Gemini only after opt-in',a
   assert.equal(result.drafts[0].name,'煎蛋')
   assert.equal(calls,5)
 })
+
+test('RedNote international redirect, restricted notes and pasted recipes',async t=>{
+  const link='https://xhslink.com/o/example'
+  const body={link,text:'',images:[]}
+  let blocked=false
+  t.mock.method(globalThis,'fetch',async url=>{
+    switch(url){
+      case link:return Response.redirect('https://www.xiaohongshu.com/discovery/item/example')
+      case 'https://www.xiaohongshu.com/discovery/item/example':return Response.redirect('https://www.rednote.com/discovery/item/example')
+      case 'https://www.rednote.com/discovery/item/example':return blocked?
+        Response.redirect('https://www.rednote.com/website-login/error'):
+        new Response('<meta property="og:title" content="蒸蛋">')
+      default:throw Error('unexpected destination')
+    }
+  })
+  assert.equal(safeLink('https://www.rednote.com.fake.test/'),false)
+  assert.equal((await parseDrafts({},body,true)).drafts[0].name,'蒸蛋')
+  blocked=true
+  const limited=await parseDrafts({},body,true)
+  assert.equal(limited.sourceUrl,link)
+  assert.equal(limited.fallback,true)
+  assert.match(limited.warning,/登录或验证/)
+  const pasted=await parseDrafts({},{...body,link:'菜名：蒸蛋\n食材：鸡蛋 2 个\n步骤：蒸熟\n'+link},true)
+  assert.equal(pasted.drafts[0].sourceUrl,link)
+  assert.equal(pasted.drafts[0].steps,'蒸熟')
+  assert.equal(pasted.drafts[0].recipeStatus,'complete')
+})
