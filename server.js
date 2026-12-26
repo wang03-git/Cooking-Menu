@@ -1,8 +1,9 @@
+import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {change,check,visible} from './kitchen.js'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
-import {randomBytes,timingSafeEqual,createHash} from 'node:crypto'
-import {mkdirSync,readFileSync,readdirSync} from 'node:fs'
+import {randomUUID,randomBytes,timingSafeEqual,createHash} from 'node:crypto'
+import {mkdirSync,writeFileSync,existsSync,readFileSync,readdirSync} from 'node:fs'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
 
@@ -23,7 +24,7 @@ const types={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'a
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
   function send(data,status=200){
     res.writeHead(status,{'Content-Type':'application/json'})
     res.end(JSON.stringify(data))
@@ -41,13 +42,33 @@ const server=createServer(async(req,res)=>{
     if(req.method==='GET'&&path==='/state'){
       if(!role)return send({demo,role:null})
       const s=read()
-      visible(s,role)
-      return send({...s,role,demo})
+      visible(s,role,new URL(req.url,"http://localhost").searchParams.get("manage")==="1")
+      return send({...s,role,demo,media:true,ai:!!env.GEMINI_API_KEY})
+    }
+    if(req.method==='GET'&&mediaPath.test(path)){
+      check(role,401)
+      check(existsSync(dir+path),404)
+      const data=readFileSync(dir+path)
+      res.writeHead(200,{'Content-Type':imageType(data),'X-Content-Type-Options':'nosniff'})
+      return res.end(data)
+    }
+    check(req.headers.origin==='http://'+req.headers.host||req.headers.origin==='https://'+req.headers.host,403)
+    if(req.method==='POST'&&path==='/media/upload'){
+      check(role,401)
+      const chunks=[]
+      let size=0
+      for await(const chunk of req){size+=chunk.length;check(size<=1500000,413);chunks.push(chunk)}
+      const data=Buffer.concat(chunks),coverUrl='/media/'+randomUUID()
+      imageType(data)
+      mkdirSync(dir+'/media',{recursive:true})
+      writeFileSync(dir+coverUrl,data)
+      return send({coverUrl})
     }
     check(req.method==='POST'&&req.headers['content-type']==='application/json',403)
+    if(path.startsWith('/dish'))check(role,401)
     let body=''
     req.setEncoding('utf8')
-    for await(const chunk of req){body+=chunk;check(body.length<40000,413)}
+    for await(const chunk of req){body+=chunk;check(body.length<=(path.startsWith('/dish/parse-')?7200000:path==='/dish/batch'?400000:64000),413)}
     const b=JSON.parse(body)
     if(path==='/login'){
       if(!demo)b.role=accountRole(b.username,env)
@@ -67,9 +88,11 @@ const server=createServer(async(req,res)=>{
       res.setHeader('Set-Cookie','kitty=; Path=/; Max-Age=0')
     }else{
       check(role,401)
+      if(path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link'))
       const s=read()
-      change(s,role,path,b)
+      const result=change(s,role,path,b)
       db.prepare('UPDATE kitchen SET body=?').run(JSON.stringify(s))
+      if(result)return send(result)
     }
     send({ok:true})
   }catch(e){

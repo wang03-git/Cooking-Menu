@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {spawn} from 'node:child_process'
 import {once} from 'node:events'
-import {mkdtempSync,rmSync} from 'node:fs'
+import {readFileSync,mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {randomUUID} from 'node:crypto'
 
@@ -33,7 +33,7 @@ async function exercise(url,guest,chef){
   const c=await post('login',{username:'wtw',password:chef})
   assert.equal((await read(g)).menu[0].steps,undefined)
   const first=(await read(c)).menu[0]
-  await post('dish',first,g,403)
+  await post('dish',{...first,revision:99},g,409)
   await post('favorite',{id:1},g)
   assert.deepEqual((await read(g)).favorites,[1])
   const order={items:[{id:1,qty:2}],key:'key',note:'少盐'}
@@ -82,6 +82,41 @@ async function exercise(url,guest,chef){
   await post('prep',pick,c,409)
   for(const id of [2,3])for(const status of [1,2])await post('status',{id,status},c)
   assert.deepEqual((await read(c)).shopping,[])
+  const manage=async()=> (await fetch(url+'state?manage=1',{headers:{cookie:g}})).json()
+  assert.equal((await manage()).menu[0].steps,'新版')
+  assert.equal((await manage()).orders.at(-1).items[0].stepsList,undefined)
+  await post('dish/delete',{id:1,revision:0},g,409)
+  await post('dish/delete',{id:1,revision:1},g)
+  assert.deepEqual((await read(g)).favorites,[])
+  assert.equal((await read(c)).menu.some(d=>d.id===1),false)
+  assert.equal((await read(c)).orders.at(-1).items[0].stepsList.length,3)
+  await post('dish',{...first,revision:2},c,409)
+  await post('order',{...order,key:'deleted'},g,400)
+  const draft={name:'青菜',category:'素菜',pic:1,ingredients:'青菜',steps:'炒熟',time:10,active:true}
+  await post('dish',draft,g,422)
+  const batch=await fetch(url+'dish/batch',{method:'POST',headers:{origin:new URL(url).origin,cookie:g,'content-type':'application/json'},
+    body:JSON.stringify({items:[{...draft,active:false},draft,null,{...draft,ingredients:'青菜 2 把'}]})})
+  assert.deepEqual((await batch.json()).map(r=>r.ok),[true,false,false,true])
+  const [fresh,inactive]=(await manage()).menu
+  assert.equal(inactive.recipeStatus,'incomplete')
+  assert.equal(fresh.createdByRole,'guest')
+  assert.equal(fresh.ingredientsList[0].amount,'2')
+  assert.equal((await read(g)).menu[0].ingredientsList,undefined)
+  await post('dish',{...fresh,steps:'大火炒 2 分钟'},g)
+  await post('dish',fresh,c,409)
+  await post('dish/delete',{id:fresh.id,revision:fresh.revision},c,409)
+  await post('dish/delete',{id:fresh.id,revision:fresh.revision+1},c)
+  await post('dish/parse-link',{link:'https://127.0.0.1/',images:[],text:''},g,400)
+  await post('dish/parse-image',{images:[],text:'菜名：汤'},'',401)
+  if((await read(g)).media){
+    const body=readFileSync('public/0.webp')
+    const upload=await fetch(url+'media/upload',{method:'POST',body,headers:{cookie:g,origin:new URL(url).origin}})
+    assert.equal(upload.status,200)
+    const {coverUrl}=await upload.json()
+    const photo=url+coverUrl.slice(1)
+    assert.equal((await fetch(photo)).status,401)
+    assert.deepEqual(Buffer.from(await (await fetch(photo,{headers:{cookie:c}})).arrayBuffer()),body)
+  }
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }
