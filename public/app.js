@@ -12,7 +12,9 @@ const paths={
 const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[k]}"/></svg>`
 const button=(act,title,cls='',label='')=>`<button type="button" data-act="${act}" class="${cls}" ${label?'aria-label="'+esc(label)+'"':''}>${title}</button>`
 const pic=d=>`<img src="/${d.pic}.webp" alt="">`
-const logo=`<strong><i>${icon('cat')}</i>喵喵小厨</strong>`
+const kitty='<img class="kitty" src="/kitty.webp" alt="Hello Kitty">'
+const signature='<div class="signature">Made with love by WTW for CYM ♡</div>'
+const logo=`<strong><img class="brand" src="/192.png" alt="">瑶瑶小厨</strong>`
 const statuses=['待接单','制作中','已做好']
 let state={},chef=false,page='menu',cat='全部',cart={},note='',timer,busy=false,editing,key,seq=0
 function tell(msg){
@@ -85,7 +87,7 @@ function order(o){
 }
 function render(){
   if(!state.role){
-    $('#root').innerHTML=`<main class="login">${pic({pic:0})}${logo}<p>两个人的小厨房</p><details><summary>安装到 iPhone 主屏幕</summary><p>在 Safari 打开本页，点分享，选择「添加到主屏幕」，如有「作为网页 App 打开」请开启。添加后从主屏幕登录。</p></details><form id="login"><input name="username" aria-label="账号" placeholder="输入账号" required autocomplete="username" autocapitalize="none" spellcheck="false"><input name="password" type="password" required placeholder="输入专属密码" autocomplete="current-password"><button class="primary">进入厨房</button></form></main>`
+    $('#root').innerHTML=`<main class="login">${kitty}<strong>瑶瑶小厨</strong><b class="english">Cooking for You</b><details><summary>安装到 iPhone 主屏幕</summary><p>在 Safari 打开本页，点分享，选择「添加到主屏幕」，如有「作为网页 App 打开」请开启。添加后从主屏幕登录。</p></details><form id="login"><input name="username" aria-label="账号" placeholder="输入账号" required autocomplete="username" autocapitalize="none" spellcheck="false"><input name="password" type="password" required placeholder="输入专属密码" autocomplete="current-password"><button class="primary">进入厨房</button></form>${signature}</main>`
     if(state.demo)post('login',{role:'guest'})
     return
   }
@@ -97,13 +99,13 @@ function render(){
   const count=Object.values(cart).reduce((a,b)=>a+b,0)
   $('#root').innerHTML=`<header><div>${logo}<nav>${tabs.map(([p,k,t])=>button(p,icon(k)+t,page===p?'on':'')).join('')}</nav>
     ${button('profile',icon('cat')+(chef?'大厨':'宝贝')+icon('down'),'profile')}</div></header>
-    <main>${page==='menu'&&!chef?`<aside><div><b>♥ &nbsp; KITTY KITCHEN</b><h1>宝贝，今天想吃什么？</h1>你负责点单，我负责把爱做成饭。</div>${pic({pic:0})}</aside>`:''}
+    <main>${page==='menu'&&!chef?`<aside><div><b>♥ &nbsp; Cooking for You</b><h1>瑶瑶公主想要吃什么？</h1>${signature}</div>${kitty}</aside>`:''}
     ${page==='orders'?`<h2>${chef?'接单台':'我的订单'}</h2>${state.orders.map(order).join('')||empty('还没有订单')}`:
     `<div class="title"><h2>${page==='likes'?'我的收藏':chef?'菜品管理':'今日菜单'}</h2>${chef?button('edit',icon('plus')+'新增菜品','pill'):''}</div>
     ${page==='menu'?'<div class="cats">'+cats.map((c,i)=>button('cat:'+i,esc(c),c===cat?'on':'')).join('')+'</div>':''}
     <div class="grid">${items.map(card).join('')||empty('点一下爱心，收藏喜欢的菜')}</div>`}
     ${count?button('bag',icon('bag')+' 已选 '+count+' 份　 查看餐袋 →','bag'):''}</main>`
-  function empty(t){return '<center>'+pic({pic:0})+'<p>'+t+'</p></center>'}
+  function empty(t){return '<center>'+kitty+'<p>'+t+'</p></center>'}
 }
 const cartOpen=()=>modal.open&&$('#order')
 function bag(){

@@ -1,6 +1,6 @@
-# 喵喵小厨 · Kitty Kitchen
+# 瑶瑶小厨 · Cooking for You
 
-两人共用的中文点餐应用。手机主屏幕和桌面浏览器访问同一个服务。暖黄主题、猫咪主厨和八张菜品插画均随项目提供。
+两人共用的中文点餐应用。手机主屏幕和桌面浏览器访问同一个服务。黄绿色主题、Hello Kitty 主厨和八张菜品插画均随项目提供。
 
 ## 本机体验
 
@@ -50,6 +50,6 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 
 ## WtwCymCooking
 
-主入口 https://wtwcymcooking.kitty-kitchen.workers.dev 通过服务绑定调用原应用。两个网址共用数据库，各自登录。账号 cym 为宝贝，wtw 为大厨。正式环境仅接受账号和密码，角色由服务端决定。旧会话需重新登录。
+主入口 https://wtwcym.kitty-kitchen.workers.dev 通过服务绑定调用原应用。两个网址共用数据库，各自登录。账号 cym 为宝贝，wtw 为大厨。正式环境仅接受账号和密码，角色由服务端决定。旧会话需重新登录。
 
 应用更新时部署原 Worker 即可。只在首次启动或修改入口配置时执行 `npx wrangler@4 deploy -c wrangler.alias.jsonc`。新入口不保存密码或订单。

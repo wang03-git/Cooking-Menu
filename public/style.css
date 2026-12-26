@@ -1,10 +1,10 @@
 *{box-sizing:border-box}
-:root{--ink:#452f22;--sun:#ffda50;--line:#efe5d4;color:var(--ink);background:#fffbf2;font:16px/1.55 "PingFang SC","Microsoft Yahei",sans-serif}
+:root{--ink:#324729;--sun:#ffe16a;--line:#e1e9c9;color:var(--ink);background:#fcfdf1;font:16px/1.55 "PingFang SC","Microsoft Yahei",sans-serif}
 body,h1,h2,h3{margin:0}
 button,input,select,textarea{font:inherit;color:inherit}
 button,strong,.step,span,.line,footer,.title,nav,header>div,i,.pair{display:flex;align-items:center;gap:8px}
 button{background:none;border:0;cursor:pointer;justify-content:center;font-weight:600;white-space:nowrap;padding:9px 16px;border-radius:30px;transition:background .15s,transform .15s}
-button:hover{background:#fff1bd}
+button:hover{background:#edf7c6}
 button:active{transform:scale(.96)}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 header{background:#fffefa;border-bottom:1px solid var(--line)}
@@ -15,21 +15,21 @@ strong{font-size:23px;font-weight:850;letter-spacing:1px}
 i{background:var(--sun);border-radius:15px;padding:8px;transform:rotate(-7deg)}
 i svg{width:28px;height:28px}
 nav{margin-right:4%}
-nav button{color:#806c5e;padding:10px 21px}
+nav button{color:#5f704b;padding:10px 21px}
 .on,.primary,.round,.pill,.bag{background:var(--sun);color:var(--ink)}
 .profile{padding:6px 10px 6px 6px;border:1px solid var(--line);font-size:15px}
 .profile svg:first-child{background:#ffedb1;border-radius:50%;padding:6px;width:32px;height:32px}
 .profile svg:last-child{width:15px}
 main{padding:28px 0 150px}
-aside{display:flex;align-items:center;justify-content:space-between;position:relative;overflow:hidden;padding:0 11% 0 6%;height:226px;border-radius:28px;background:linear-gradient(100deg,#ffe58a 32%,transparent 95%),repeating-linear-gradient(90deg,#fff3 0 22px,transparent 22px 44px),repeating-linear-gradient(#fff3 0 22px,transparent 22px 44px),#ffd344;margin-bottom:32px}
-aside img{height:98%;mix-blend-mode:multiply;filter:drop-shadow(0 3px 0 #fff7)}
-aside b{letter-spacing:2px;font-size:13px;color:#915323}
+aside{display:flex;align-items:center;justify-content:space-between;position:relative;overflow:hidden;padding:0 11% 0 6%;height:226px;border-radius:28px;background:linear-gradient(100deg,#ffed91 25%,transparent 95%),repeating-linear-gradient(90deg,#fff3 0 22px,transparent 22px 44px),repeating-linear-gradient(#fff3 0 22px,transparent 22px 44px),#b9df72;margin-bottom:32px}
+aside img{height:91%;filter:drop-shadow(0 3px 0 #fff7)}
+aside b{letter-spacing:2px;font-size:13px;color:#426426}
 aside div{font-weight:500;font-size:17px}
 h1{font-size:clamp(26px,3.2vw,42px);letter-spacing:1px;margin:4px 0}
 h2{font-size:25px}
 .cats{display:flex;gap:10px;overflow:auto;margin:16px 0 22px;scrollbar-width:none}
 .cats button{padding:8px 25px;border:1px solid var(--line);font-size:15px}
-.cats button:not(.on){background:#fff;color:#826e60}
+.cats button:not(.on){background:#fff;color:#55673d}
 .cats .on{border-color:var(--sun)}
 .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
 article,section,dialog,.login{background:white;border:1px solid var(--line);border-radius:23px;padding:18px;position:relative;box-shadow:0 5px 16px #69350007;min-width:0;overflow-wrap:anywhere}
@@ -42,7 +42,7 @@ article{display:flex;flex-direction:column}
 .fav,.close{position:absolute;right:12px;top:12px;background:white;border:1px solid var(--line);color:#987e6b}
 .liked svg{color:#f27061;fill:currentColor}
 h3{margin:8px 0 3px;font-size:19px}
-small,span{font-size:14px;color:#887566}
+small,span{font-size:14px;color:#677456}
 small{flex:1}
 span{gap:5px}
 span svg{width:16px}
@@ -59,15 +59,15 @@ mark{color:#905500;border-radius:20px;padding:5px 12px;white-space:nowrap}
 .pill{font-size:14px;padding:7px 14px}
 dialog,.login{width:min(460px,94%);padding:26px;color:inherit;max-height:90dvh}
 dialog::backdrop{background:#39251260;backdrop-filter:blur(4px)}
-.login{margin:8vh auto;text-align:center}
+.login{margin:5vh auto;text-align:center}
 .login strong{justify-content:center}
 .detail,center{text-align:center;grid-column:1/-1}
-.detail img,center img,.login img{width:150px;mix-blend-mode:multiply}
+.detail img,center img,.login img{width:150px}
 center{margin-top:50px}
 p{white-space:pre-wrap}
 li{margin:10px 0}
 form,.primary{margin-top:18px;width:100%}
-input:not([type=radio],[type=checkbox]),textarea,select{width:100%;display:block;padding:10px;border-radius:12px;background:#fffdf7;border:1px solid #e6d8bf;margin:6px 0 14px}
+input:not([type=radio],[type=checkbox]),textarea,select{width:100%;display:block;padding:10px;border-radius:12px;background:#fcfff4;border:1px solid #d7e3b6;margin:6px 0 14px}
 textarea{min-height:92px;resize:vertical}
 .pair label{width:50%}
 .covers{display:flex;margin:8px 0 12px}
@@ -95,10 +95,32 @@ h2{font-size:21px}.cats{gap:7px;margin:12px 0 15px}.cats button{font-size:14px;p
 dialog,section{padding:17px}.line img{width:44px}.line{font-size:14px}.pill{padding:6px 10px}
 article footer{flex-wrap:wrap}
 }
-.login details{font-size:14px;color:#77512e}
+.login details{font-size:14px;color:#536d35}
 .login summary{cursor:pointer}
 .login details p{text-align:left}
 @media(display-mode:standalone){
   header{padding-top:env(safe-area-inset-top)}
   .login{margin-top:max(5vh,env(safe-area-inset-top))}
+}
+.brand{width:44px;border-radius:15px}
+nav .on,.cats .on,.profile svg:first-child{background:#d8ef91;border-color:#bfdb6a}
+.primary,.bag{background:#456b30;color:white}
+.primary:hover,.bag:hover{background:#355525}
+aside .signature,.signature{font:italic 16px/1.5 Georgia,serif;color:#506333;letter-spacing:.3px;margin-top:14px}
+aside b,.english{font:italic bold 21px Georgia,serif;letter-spacing:.5px;color:#496b2e}
+.login .kitty{width:132px;display:block;margin:0 auto 5px}
+.english{display:block;margin:0 auto 16px}
+body:has(.login){min-height:100dvh;display:flow-root;background:radial-gradient(ellipse at 50% 30%,#fffcdb,transparent 68%),repeating-linear-gradient(90deg,#fff4 0 24px,transparent 24px 48px),repeating-linear-gradient(#fff4 0 24px,transparent 24px 48px),linear-gradient(145deg,#ffed91,#c8e784)}
+.login{border:3px solid white;box-shadow:0 16px 56px #47650621;background:#fffff8}
+.login strong{font-size:28px}
+.login .signature{margin:20px 0 4px}
+input:focus-visible,textarea:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #83ab35;outline-offset:2px}
+@media(max-width:760px){
+ .brand{width:38px;border-radius:12px}
+ aside b{font-size:clamp(13px,3.6vw,18px)}
+ aside .signature{font-size:clamp(10px,2.9vw,14px);letter-spacing:0;margin-top:6px}
+ aside h1{font-size:clamp(15px,4.85vw,27px)}
+ .login .signature{font-size:14px}
+ .login{margin:4dvh auto;max-height:none;width:min(420px,90%);padding:22px}
+ .login .kitty{width:min(128px,17dvh)}
 }
