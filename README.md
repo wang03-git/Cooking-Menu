@@ -58,10 +58,14 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 
 [Google Docs 原文](https://docs.google.com/document/d/1_Xggpsq69IF6K7dQrD4cOTRcNPD0h_x0yvcl4yCav7g/edit) 单向导出为 [docs/requirements.md](docs/requirements.md)。该文件是源文档的镜像，不在 GitHub 手工编辑。原文中的候选功能、字段示例与当前版本可能存在差别。文档更新不执行代码、不自动部署。
 
-独立的 yaoyao-doc-sync 定时任务每分钟尝试一次。使用 `npx wrangler@4 deploy -c sync/wrangler.jsonc` 部署，设置该任务专属的 GITHUB_TOKEN 加密变量，令牌仅授予 Cooking-Menu 仓库 Contents 读写权限。不要把令牌放在点餐服务、仓库或 Google 文档里。任务没有公开 HTTP 入口。源文档必须允许凭链接读取。更改权限、导出失败或令牌过期时保留现有副本，可在 Cloudflare 日志查看错误并恢复权限。内容相同跳过提交，更新时校验原文件 SHA。同步为分钟级轮询，受 Google 导出缓存和网络延迟影响。原生评论和修订历史不在 Markdown 内。
+独立的 yaoyao-doc-sync 定时任务每分钟尝试一次。使用 `npx wrangler@4 deploy -c sync/wrangler.jsonc` 部署，通过下方手机入口配置令牌，或设置该任务专属的 GITHUB_TOKEN 加密变量，令牌仅授予 Cooking-Menu 仓库 Contents 读写权限。不要把令牌放在点餐服务、仓库或 Google 文档里。网页仅提供受设置码保护的配置功能。源文档必须允许凭链接读取。更改权限、导出失败或令牌过期时保留现有副本，可在 Cloudflare 日志查看错误并恢复权限。内容相同跳过提交，更新时校验原文件 SHA。同步为分钟级轮询，受 Google 导出缓存和网络延迟影响。原生评论和修订历史不在 Markdown 内。
 
 ### 首轮已开发功能
 
 - 大厨在接单台管理厨房状态和公告，查看待接单与制作中数量。营业中与备菜中允许提交，休息打烊只暂停新单，原订单可继续处理。
 - 餐袋支持按设备当地时间预约、选择用餐场景。每道菜可选择辣度、分量、加料和忌口，同一道菜的所有份数共用一份设置。未提交内容保存在当前浏览器，提交成功或主动退出后清除。
 - 接单台的备料清单按未完成订单的菜谱快照和份数合并同名同单位食材，可勾选并复制待采购项。使用顿号、逗号、分号或换行分隔食材，例如「番茄 2 个、鸡蛋 1 个」。分量和加料没有固定换算比例，须对照订单手动调整。总需求改变时对应勾选会清除。清单只对大厨可见。
+
+### 手机配置同步令牌
+
+同步 Worker 的独立设置页为 https://yaoyao-doc-sync.hellokitty-kitchen.workers.dev/ 。设置码只在有效期内可用，一旦保存就无法覆盖。禁止分享带有设置码的二维码。输入令牌后会先向 GitHub 验证仓库文档读取权限，验证成功才写入独立的 SyncVault。令牌使用 AES-GCM 加密，密钥保存在 Cloudflare 的 VAULT_KEY Secret。保留该密钥和现有 Durable Object 绑定，切勿重新生成密钥覆盖现有密文。SETUP_HASH 和 SETUP_UNTIL 分别设置一次性设置码的 SHA-256 摘要（Base64）和截止时间（毫秒时间戳）。若已配置直接托管的 GITHUB_TOKEN，定时同步会优先使用它并锁定手机入口。首次写入 GitHub 是否成功应在文档变更后核对提交记录。

@@ -1,8 +1,10 @@
 {
   "name": "yaoyao-doc-sync",
-  "main": "worker.js",
+  "main": "mobile.js",
   "compatibility_date": "2026-04-01",
-  "workers_dev": false,
+  "workers_dev": true,
+  "durable_objects": {"bindings":[{"name":"VAULT","class_name":"SyncVault"}]},
+  "migrations": [{"tag":"vault-v1","new_sqlite_classes":["SyncVault"]}],
   "preview_urls": false,
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true, "head_sampling_rate": 1 }
