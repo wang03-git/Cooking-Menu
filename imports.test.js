@@ -1,0 +1,41 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {parseDrafts,safeLink} from './imports.js'
+import {similar} from './public/recipe.js'
+
+test('multi-dish paste, source retention, incomplete quantities and duplicates',async()=>{
+  const {drafts}=await parseDrafts({},{
+    link:'分享 http://xhslink.com/a/abc 快来看看',images:[],
+    text:'菜名：炒鸡蛋\n食材：鸡蛋2个、盐 1 克\n步骤：小火炒2分钟\n菜名：汤\n配料：水'
+  },false)
+  assert.equal(drafts.length,2)
+  assert.equal(drafts[0].sourceUrl,'https://xhslink.com/a/abc')
+  assert.equal(drafts[0].recipeStatus,'complete')
+  assert.equal(drafts[0].stepsList[0].durationMin,2)
+  assert.equal(drafts[1].recipeStatus,'incomplete')
+  assert.ok(similar('香葱炒鸡蛋','炒鸡蛋'))
+  assert.ok(!similar('番茄汤','炒鸡蛋'))
+})
+test('public note redirects stay on allowed domains, Gemini only after opt-in',async t=>{
+  for(const url of ['https://xhslink.com.fake.test','https://xhslink.com@localhost','https://xhslink.com:8080','file:///tmp/foo'])assert.ok(!safeLink(url))
+  const b={link:'https://xhslink.com/example',text:'',images:[]}
+  const env={GEMINI_API_KEY:'mock'}
+  let calls=0
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    calls++
+    if(calls===1)return Response.redirect('https://example.net/')
+    if(url===b.link)return new Response('<meta property="og:title" content="煎蛋"><meta property="og:image" content="https://test.xhscdn.com/photo">')
+    if(url==='https://test.xhscdn.com/photo')return new Response(new Uint8Array([255,216,255]))
+    assert.equal(new URL(url).hostname,'generativelanguage.googleapis.com')
+    assert.equal(JSON.parse(opts.body).contents[0].parts[1].inlineData.mimeType,'image/jpeg')
+    const text=JSON.stringify([{name:'煎蛋',ingredients:'鸡蛋1个',steps:'小火煎熟',time:5,cover:1}])
+    return Response.json({candidates:[{content:{parts:[{text}]}}]})
+  })
+  assert.equal((await parseDrafts(env,b,true)).fallback,true)
+  assert.equal(calls,1)
+  await parseDrafts(env,b,true)
+  assert.equal(calls,2)
+  const result=await parseDrafts(env,{...b,ai:true},true)
+  assert.equal(result.drafts[0].name,'煎蛋')
+  assert.equal(calls,5)
+})

@@ -1,9 +1,10 @@
+import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {change, check, visible} from './kitchen.js'
 
-const paths=new Set(['/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -13,7 +14,7 @@ const digest=async value=>crypto.subtle.digest('SHA-256',new TextEncoder().encod
 export default {
   fetch(request,env){
     const url=new URL(request.url)
-    if(!paths.has(url.pathname))return new Response('Not found',{status:404})
+    if(!paths.has(url.pathname)&&!mediaPath.test(url.pathname))return new Response('Not found',{status:404})
     if(request.method==='POST' && request.headers.get('Origin')!==url.origin)
       return respond({},403)
     return env.KITCHEN.getByName('couple').fetch(request)
@@ -67,10 +68,12 @@ export class Kitchen extends DurableObject {
     try{
       const url=new URL(req.url),path=url.pathname
       const token=req.headers.get('Cookie')?.match(/(?:^|; *)__Host-kitty=(2-[a-f0-9-]+)/)?.[1]||''
+      const role=token&&this.sql.exec('SELECT role FROM sessions WHERE token=? AND expires>?',token,Date.now()).toArray()[0]?.role
+      if(path.startsWith('/dish')||path.startsWith('/media/'))check(role,401)
       let b
-      if(req.method==='POST'){
+      if(req.method==='POST'&&path!=='/media/upload'){
         check(req.headers.get('Content-Type')==='application/json',403)
-        check(Number(req.headers.get('Content-Length')??Infinity)<=64000,413)
+        check(Number(req.headers.get('Content-Length')??Infinity)<=(path.startsWith('/dish/parse-')?7200000:path==='/dish/batch'?400000:64000),413)
         b=await req.json()
         check(b&&typeof b==='object')
         if(path==='/login')return await this.login(b)
@@ -79,27 +82,41 @@ export class Kitchen extends DurableObject {
           return respond({ok:true},200,cookie('',0))
         }
       }
-      const role=token&&this.sql.exec('SELECT role FROM sessions WHERE token=? AND expires>?',token,Date.now()).toArray()[0]?.role
       if(req.method==='GET'&&path==='/state'){
         if(!role)return respond({role:null})
         const meta=this.meta()
         if(url.searchParams.get('v')===String(meta.version)&&url.searchParams.get('role')===role)
           return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})
-        return respond({...visible(this.read(meta),role),role})
+        return respond({...visible(this.read(meta),role,url.searchParams.get('manage')==='1'),role,media:!!this.env.MEDIA,ai:!!this.env.GEMINI_API_KEY})
+      }
+      if(mediaPath.test(path)&&req.method==='GET'){
+        check(role,401)
+        const file=await this.env.MEDIA?.get(path.slice(7))
+        check(file,404)
+        return new Response(file.body,{headers:{'Content-Type':file.httpMetadata.contentType,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
       }
       check(req.method==='POST',405)
       check(role,401)
+      if(path==='/media/upload'){
+        check(this.env.MEDIA,503)
+        check(Number(req.headers.get('Content-Length')??Infinity)<=1500000,413)
+        const bytes=new Uint8Array(await req.arrayBuffer()),key=crypto.randomUUID()
+        await this.env.MEDIA.put(key,bytes,{httpMetadata:{contentType:imageType(bytes)}})
+        return respond({coverUrl:'/media/'+key})
+      }
+      if(path.startsWith('/dish/parse-'))return respond(await parseDrafts(this.env,b,path==='/dish/parse-link'))
+      let result
       // All reads and writes below are synchronous within one object.
       this.ctx.storage.transactionSync(()=>{
         const meta=this.meta(),s=this.read(meta)
-        change(s,role,path,b)
+        result=change(s,role,path,b)
         if(s.version===meta.version)return
-        if(path==='/dish')this.put('dish',b.id?s.menu.find(d=>d.id===b.id):s.menu[0])
+        for(const row of [result].flat())if(row?.ok)this.put('dish',s.menu.find(d=>d.id===row.id))
         if(path==='/order')this.put('order',s.orders[0])
         if(path==='/status')this.put('order',s.orders.find(o=>o.id===b.id))
         this.put('meta',{id:1,version:s.version,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
       })
-      return respond({ok:true})
+      return respond(result??{ok:true})
     }catch(e){
       if(typeof e==='number')return respond({},e)
       if(e instanceof SyntaxError||e instanceof TypeError)return respond({},400)
