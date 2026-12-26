@@ -50,6 +50,6 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 
 ## WtwCymCooking
 
-主入口 https://wtwcym.kitty-kitchen.workers.dev 通过服务绑定调用原应用。两个网址共用数据库，各自登录。账号 cym 为宝贝，wtw 为大厨。正式环境仅接受账号和密码，角色由服务端决定。旧会话需重新登录。
+主入口 https://wtwcym.hellokitty-kitchen.workers.dev 通过服务绑定调用原应用。原数据库继续使用。旧后缀已更换，请从新网址重新添加到 iPhone 主屏幕。账号 cym 为宝贝，wtw 为大厨。正式环境仅接受账号和密码，角色由服务端决定。旧会话需重新登录。
 
 应用更新时部署原 Worker 即可。只在首次启动或修改入口配置时执行 `npx wrangler@4 deploy -c wrangler.alias.jsonc`。新入口不保存密码或订单。
