@@ -1,11 +1,14 @@
+import {suggest} from './pantry.js'
+import {notify,pushEvent,pushSettings,clean} from './cloud.js'
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
+import {proxyDishMedia} from './xhs.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {change, check, visible, kitchenDay} from './kitchen.js'
 
-const paths=new Set(['/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -65,6 +68,18 @@ export class Kitchen extends DurableObject {
     this.sql.exec('INSERT INTO sessions VALUES(?,?,?)',id,role,now+604800000)
     return respond({ok:true},200,cookie(id,604800))
   }
+  async alarm(){
+    const storage=this.ctx.storage
+    if(!await storage.get('clean:daily'))return
+    await storage.setAlarm(Date.now()+86400000)
+    await this.ctx.blockConcurrencyWhile(async()=>{
+      try{
+        const read=()=>this.read(this.meta())
+        const plan=await clean(this.env.MEDIA,storage,read,{},'clean:scheduled')
+        if(plan.count)await clean(this.env.MEDIA,storage,read,{confirm:plan.id},'clean:scheduled')
+      }catch{console.error('Preview maintenance failed')}
+    })
+  }
   async fetch(req){
     try{
       const url=new URL(req.url),path=url.pathname
@@ -88,13 +103,37 @@ export class Kitchen extends DurableObject {
         const meta=this.meta()
         if(url.searchParams.get('day')===String(kitchenDay())&&url.searchParams.get('v')===String(meta.version)&&url.searchParams.get('role')===role)
           return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})
-        return respond({...visible(this.read(meta),role,url.searchParams.get('manage')==='1'),role,media:!!this.env.MEDIA,ai:!!this.env.GEMINI_API_KEY})
+        return respond({...visible(this.read(meta),role,url.searchParams.get('manage')==='1'),role,cloud:true,media:!!this.env.MEDIA,ai:!!this.env.GEMINI_API_KEY})
       }
       if(mediaPath.test(path)&&req.method==='GET'){
         check(role,401)
         const file=await this.env.MEDIA?.get(path.slice(7))
         check(file,404)
         return new Response(file.body,{headers:{'Content-Type':file.httpMetadata.contentType,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
+      }
+      if((req.method==='GET'||req.method==='HEAD')&&path==='/media/proxy'){
+        check(role,401)
+        return await proxyDishMedia(url.searchParams,{
+          method:req.method,
+          range:req.headers.get('Range')||'',
+          env:this.env,
+          getDish:id=>{
+            const row=this.sql.exec("SELECT body FROM records WHERE kind='dish' AND id=?",id).toArray()[0]
+            return row&&JSON.parse(row.body)
+          },
+          saveDish:(dish,fresh)=>{
+            this.ctx.storage.transactionSync(()=>{
+              const row=this.sql.exec("SELECT body FROM records WHERE kind='dish' AND id=?",dish.id).toArray()[0]
+              if(!row)return
+              const target=JSON.parse(row.body)
+              target.images=fresh.images
+              target.videoUrl=fresh.video||''
+              this.put('dish',target)
+              const meta=this.meta()
+              this.put('meta',{...meta,version:meta.version+1})
+            })
+          }
+        })
       }
       check(req.method==='POST',405)
       check(role,401)
@@ -106,7 +145,22 @@ export class Kitchen extends DurableObject {
         return respond({coverUrl:'/media/'+key})
       }
       if(path.startsWith('/dish/parse-'))return respond(await parseDrafts(this.env,b,path==='/dish/parse-link'))
-      let result
+      if(path==='/notify')return respond(await pushSettings(this.ctx.storage,role,b))
+      if(path==='/cleanup'){
+        check(role==='chef',403)
+        if(typeof b.daily==='boolean'){
+          await this.ctx.storage.put('clean:daily',b.daily)
+          if(b.daily)await this.ctx.storage.setAlarm(Date.now()+86400000)
+          else await this.ctx.storage.deleteAlarm()
+          return respond({daily:b.daily})
+        }
+        return respond(await this.ctx.blockConcurrencyWhile(async()=>{
+          try{return {...await clean(this.env.MEDIA,this.ctx.storage,()=>this.read(this.meta()),b),daily:!!await this.ctx.storage.get('clean:daily')}}
+          catch(e){return {error:typeof e==='number'?e:500}}
+        }))
+      }
+      if(path==='/suggest')return respond(await suggest(this.read(this.meta()).menu,b,this.env))
+      let result,event
       // All reads and writes below are synchronous within one object.
       this.ctx.storage.transactionSync(()=>{
         const meta=this.meta(),s=this.read(meta)
@@ -115,13 +169,20 @@ export class Kitchen extends DurableObject {
         for(const row of [result].flat())if(row?.ok)this.put('dish',s.menu.find(d=>d.id===row.id))
         if(path==='/catalog')for(const dish of s.menu)this.put('dish',dish)
         if(s.catalog&&(path==='/catalog'||path.startsWith('/dish')))this.put('catalog',{...s.catalog,id:1})
+        event=pushEvent(path,b,s)
+        if(path==='/order/action'){
+          this.put('order',s.orders.find(o=>o.id===b.id))
+          if(b.action==='split')this.put('order',s.orders[0])
+        }
         if(path==='/order')this.put('order',s.orders[0])
         if(path==='/status'||path==='/phase')this.put('order',s.orders.find(o=>o.id===b.id))
-        this.put('meta',{id:1,version:s.version,profiles:s.profiles,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
+        this.put('meta',{id:1,version:s.version,wishes:s.wishes,purchases:s.purchases,profiles:s.profiles,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
       })
+      if(event)this.ctx.waitUntil(notify(this.ctx.storage,event).catch(()=>false))
       return respond(result??{ok:true})
     }catch(e){
       if(typeof e==='number')return respond({},e)
+      if(typeof e?.status==='number')return respond({},e.status)
       if(e instanceof SyntaxError||e instanceof TypeError)return respond({},400)
       console.error(e.message)
       return respond({},500)

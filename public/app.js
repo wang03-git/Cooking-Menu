@@ -1,3 +1,4 @@
+import {coupons,ratings,wishStates,heat,due} from './options.js'
 import {maxPhotos} from './import-limits.js'
 import {readShare,noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
 import {insights,ring,soundChoice} from './insights.js'
@@ -19,11 +20,19 @@ const paths={
 const icon=k=>`<svg aria-hidden="true" viewBox="0 0 24 24"><path d="${paths[k]}"/></svg>`
 const button=(act,title,cls='',label='')=>`<button type="button" data-act="${act}" class="${cls}" ${label?'aria-label="'+esc(label)+'"':''}>${title}</button>`
 const managing=()=>chef||(page==='manage'&&state.manage)
-const pic=d=>`<img loading="lazy" src="${esc(d.coverUrl||'/'+d.pic+'.webp')}" alt="">`
+const proxyMedia=(url,d,kind='image',idx=0)=>{
+  if(!url)return ''
+  if(url.startsWith('/media/'))return url
+  const q=new URLSearchParams({url})
+  if(d?.id){q.set('dish',d.id);q.set('kind',kind);q.set('idx',idx)}
+  return '/media/proxy?'+q
+}
+const coverSrc=d=>d.coverUrl||(d.images?.[0]?proxyMedia(d.images[0],d,'image',0):'/'+d.pic+'.webp')
+const pic=d=>`<img loading="lazy" class="${d.coverUrl||d.images?.[0]?'real':''}" src="${esc(coverSrc(d))}" data-fallback="/${d.pic}.webp" alt="">`
 const kitty='<img class="kitty" src="/kitty.webp" alt="Hello Kitty">'
 const signature='<div class="signature">Made with love by WTW for CYM ♡</div>'
 const logo=`<strong><img class="brand" src="/192.png" alt="">瑶瑶小厨</strong>`
-const statuses=['待接单','制作中','已做好']
+const statuses=['待接单','制作中','已做好','已取消','已拒单']
 let state={},chef=false,page='menu',cat='全部',cart={},note='',timer,busy=false,editing,key,seq=0
 function tell(msg){
   ;(modal.open?modal:document.body).append($("#toast"))
@@ -36,6 +45,7 @@ function show(html){
   modal.innerHTML=button('close',icon('close'),'close','关闭')+html
   if(!modal.open)modal.showModal()
   if(modal.querySelector('[list=categoryOptions]'))modal.insertAdjacentHTML('beforeend','<datalist id="categoryOptions">'+(state.catalog?.categories||[]).map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>')
+  modal.insertAdjacentHTML('beforeend','<div id="dialogClock"></div>')
   modal.scrollTop=0
 }
 let directImport=new URLSearchParams(location.search).get('import')==='xhs'
@@ -59,10 +69,11 @@ async function refresh(force=false){
       clearDraft();cat='全部';prepOpen=false
       if(next.role==='guest'){
         const draft=readDraft()
-        if(draft)({cart,note,key,custom,scene,when}=draft)
+        if(draft)({cart,note,key,custom,scene,when,coupon=''}=draft)
       }
       chef=next.role==='chef'
-      page=chef?'orders':'menu'
+      filter={query:'',time:'全部用时',heat:[]};alarms=[]
+      page=chef||new URLSearchParams(location.search).has('orders')?'orders':'menu'
     }
     const wasClosed=closed()
     const changedProfile=state.profile?.revision!==next.profile?.revision
@@ -116,24 +127,257 @@ function step(d){
 }
 function card(d){
   const liked=state.favorites.includes(d.id)
+  const badge=d.videoUrl?'<span class="badge">▶ 视频</span>':d.images?.length>1?`<span class="badge">${d.images.length} 图</span>`:''
   return `<article>
-    <button class="photo" data-act="detail:${d.id}" aria-label="查看${esc(d.name)}">${pic(d)}</button>
+    <button class="photo" data-act="detail:${d.id}" aria-label="查看${esc(d.name)}">${pic(d)}${badge}</button>
     ${managing()?'':button('fav:'+d.id,icon('heart'),'fav '+(liked?'liked':''),liked?'取消收藏':'收藏')}
-    <h3>${esc(d.name)}</h3>${tags(d)}${managing()&&d.recipeStatus==='incomplete'?'<mark class="warn">待完善配料/步骤</mark>':''}<small>${esc(d.desc)}</small>
+    <h3>${esc(d.name)}</h3>${d.heat&&d.heat!=='不辣'?'<em>'+esc(d.heat)+'</em>':''}${tags(d)}${managing()&&d.recipeStatus==='incomplete'?'<mark class="warn">待完善配料/步骤</mark>':''}<small>${esc(d.desc)}</small>
     <footer><span>${icon('clock')}${d.time} 分钟</span>${managing()?button('edit:'+d.id,d.active?'编辑':'已下架 · 编辑','pill'):step(d)}</footer>
     ${managing()&&d.active?button('stock:'+d.id,d.soldOut?'今日售罄 · 恢复供应':'标记今日售罄','stock'):''}
   </article>`
 }
+const mini=(act,text)=>button(act,text,'pill')
+const dishById=id=>state.menu.find(d=>d.id===id)
+const orderById=id=>state.orders.find(o=>o.id===id)
+const available=d=>d?.active&&!d.soldOut
+let filter={query:'',time:'全部用时',heat:[]},coupon='',draw=[],suggestions=[]
+function match(d){
+  const queries=filter.query.toLowerCase().trim().split(/\s+/)
+  const words=d.keywords||d.name
+  return queries.every(q=>words.includes(q)||[...q].reduce((pos,ch)=>pos<0?-1:words.indexOf(ch,pos)+1||-1,0)>0)&&(!filter.heat.length||filter.heat.includes(d.heat))&&
+    (filter.time==='全部用时'||(filter.time==='慢炖 30 分钟以上'?d.time>30:d.time<=parseInt(filter.time)))
+}
+function finder(){
+  return `<div class="finder"><input type="search" id="query" placeholder="搜菜名、食材、标签或拼音首字母" aria-label="搜索菜品" value="${esc(filter.query)}">
+    ${mini('filters',filter.heat.length||filter.time!=='全部用时'?'已筛选':'筛选')}</div>
+    <div class="tools">${mini('spin','今天吃什么？')+mini('fridge','清冰箱')+mini('wishes','心愿单')+mini('memory','干饭日历')}</div>`
+}
+function filters(){
+  show(`<h2>筛选菜品</h2><form id="filters">${select('time','用时',['全部用时','15 分钟以内','30 分钟以内','慢炖 30 分钟以上'],filter.time)}
+    辣度 · 可多选<div class="checks">${heat.map(v=>`<label><input type="checkbox" name="heat" value="${v}" ${filter.heat.includes(v)?'checked':''}>${v}</label>`).join('')}</div>
+    <button class="primary">查看结果</button>${mini('resetFilter','清除筛选')}</form>`)
+}
+function spin(n=1){
+  const pool=state.menu.filter(d=>available(d)&&match(d)&&(cat==='全部'||d.category===cat))
+  draw=[]
+  while(pool.length&&draw.length<n)draw.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0])
+  show(`<h2>今天吃什么？</h2><div class="wheel">♡</div>
+    ${draw.map(d=>`<div class="line">${pic(d)}<b>${esc(d.name)}</b>${d.time} 分钟</div>`).join('')||'暂无符合条件的菜品'}
+    <div class="tools">${[1,2,3].map(i=>mini('spin:'+i,'抽 '+i+' 道')).join('')}</div>
+    ${!chef&&draw.length?button('drawBag','加入餐袋','primary'):''}`)
+}
+function refill(items,reorder=false){
+  if(chef)return
+  const valid=items.filter(i=>available(dishById(i.id)))
+  if(!valid.length)return tell('目前没有可加购的菜品')
+  if(reorder&&chosen().length&&!confirm('用此订单替换当前餐袋？'))return
+  if(reorder)clearDraft()
+  const repeated=new Set()
+  let warn=false
+  for(const item of valid){
+    cart[item.id]=Math.min(20,(cart[item.id]||0)+(item.qty||1))
+    if(reorder&&repeated.has(item.id))warn=true
+    if(reorder&&item.options&&!repeated.has(item.id))custom[item.id]=item.options
+    repeated.add(item.id)
+  }
+  key=null;persist();render();bag()
+  if(warn)tell('重复菜品已合并，沿用首份口味，请核对份数')
+  else if(valid.length!==items.length)tell('已跳过下架或售罄的菜品')
+}
+function fridge(){
+  show(`<h2>清冰箱</h2><form id="fridge"><label>手边有什么？<textarea name="text" maxlength="400" required placeholder="鸡蛋、番茄、面条"></textarea></label>
+    ${state.ai?'<label><input type="checkbox" name="ai"> 用 Gemini 匹配同义食材，向 Google 发送输入和菜单食材名称</label>':''}
+    <button class="primary">看看能做什么</button></form><div id="matches"></div>`)
+}
+async function api(path,data){
+  const r=await fetch('/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+  if(!r.ok)throw Error('请求失败，请重试')
+  const json=await r.json()
+  if(json.error)throw Error('操作失败，请刷新后重试')
+  return json
+}
+async function recommend(b){
+  const target=$('#matches')
+  target.textContent='正在比对菜单…'
+  const result=await api('suggest',{text:b.text,ai:!!b.ai})
+  if(!target.isConnected)return
+  suggestions=result.rows.filter(r=>available(dishById(r.id)))
+  target.innerHTML=`<p>${result.ai?'Gemini 语义匹配':'按食材名称匹配'} · 请核对实际用量和忌口</p>`+
+    (suggestions.map((row,i)=>{
+      const d=dishById(row.id)
+      return `<section><b>${esc(d.name)} · ${Math.round(row.score*100)}%</b><p>${row.total?'缺 '+esc(row.missing.join('、'))+(row.total>2?' 等 '+row.total+' 种':''):'食材齐全'}</p><div class="tools">
+        ${chef?'':mini('suggestBag:'+i,'加入餐袋')}${row.total?mini('buy:'+i,'采购列出的食材'):''}</div></section>`
+    }).join('')||'没有匹配，换些食材再试')
+}
+function orderExtras(o){
+  const id=o.id,btn=(act,title)=>mini(act+':'+id,title)
+  let actions=''
+  if(o.status===0)actions=chef?btn('reject','拒单'):btn('cancel','取消订单')
+  if(o.status===1){
+    if(!chef){
+      if(!o.extra)actions+=btn('extra','申请加菜')
+      actions+=`<button class="pill" data-act="nudge:${id}" data-until="${Math.max(due(o),(o.nudgedAt||0)+300000)}">轻轻催一下</button>`
+    }else{
+      if(o.extra)actions+=['merge','split','decline'].map((a,i)=>mini(a+':'+id+':'+o.extra.request,['合并','另立新单','婉拒'][i])).join('')
+      else if(!o.preparing&&state.media)actions+=btn('serve','拍照出餐')
+    }
+  }
+  if(o.status===2&&!chef)actions=btn('again','再来一单')+(!o.review?btn('review','评价'): '')
+  return `${o.coupon?'<em>'+esc(o.coupon)+'</em>':''}
+    ${o.reason?'<p>拒单原因 · '+esc(o.reason)+'</p>':''}
+    ${o.nudgedAt&&o.status===1?'<p class="warn">已催单 · '+new Date(o.nudgedAt).toLocaleTimeString()+'</p>':''}
+    ${o.extra?`<p class="diet">申请加菜 · ${esc(o.extra.name)} × ${o.extra.qty} · ${esc(preference(o.extra.options))}</p>`:esc(o.extraResult)}
+    ${o.servedPhoto?`<img class="served" loading="lazy" alt="出餐实拍" src="${esc(o.servedPhoto)}">`:''}
+    ${o.review?'<p>用餐反馈 · '+esc(o.review.rating)+' '+esc(o.review.comment)+'</p>':''}
+    <div class="tools">${actions}</div>`
+}
+function specialForm(action,id,heading,html){
+  show(`<h2>${heading}</h2><form id="special" data-id="${id}" data-kind="${action}">${html}<button class="primary">确认提交</button></form>`)
+}
+function wishes(){
+  show(`<h2>想吃清单</h2>${chef?'':mini('newWish','＋ 许个愿')}
+    ${(state.wishes||[]).map(w=>`<section><footer><b>${esc(w.name)}</b><mark>${esc(w.status)}</mark></footer><p>${esc(w.reason)}</p>
+      ${w.image?`<img class="served" loading="lazy" alt="参考图" src="${esc(w.image)}">`:''}
+      ${w.reply?'<p>大厨回复 · '+esc(w.reply)+'</p>':''}
+      ${chef?mini('plan:'+w.id,'安排与回复')+(w.dishId?'<small>已转菜品 #'+w.dishId+'</small>':w.status==='安排中'?mini('wishDish:'+w.id,'转为菜谱草稿'):''):''}</section>`).join('')||'<p>暂时没有心愿</p>'}`)
+}
+const uploadField=(label,required=false)=>state.media?`<label>${label}<input type="file" name="photo" accept="image/*" ${required?'required':''}></label>`:''
+async function submitSpecial(form,b){
+  const id=+form.dataset.id,action=form.dataset.kind
+  let image=''
+  if(b.photo?.size){
+    busy=true
+    try{image=await upload(await compress(b.photo))}finally{busy=false}
+    if(!modal.open||!form.isConnected)return
+  }
+  if(action==='review'&&!b.comment.trim()&&!b.rating)return tell('请选择评分或写下短评')
+  if(action==='wish')return post('wish',{name:b.name,reason:b.reason,image},()=>tell('已收到心愿'))
+  if(action==='plan')return post('wish',{id,status:b.status,reply:b.reply,revision:+b.revision},()=>tell('心愿已更新'))
+  if(action==='serve')return post('status',{id,status:2,photo:image})
+  if(action==='bark'){
+    await api('notify',{action:'bark',key:b.key.trim(),sound:b.sound})
+    return notifications()
+  }
+  return post('order/action',{...b,action,id,qty:+b.qty,dishId:+b.dishId})
+}
+function trash(){
+  show('<h2>回收站</h2><p>恢复后为下架草稿，核对后再上架。</p>'+((state.trash||[]).map(d=>
+    `<div class="line">${pic(d)}<b>${esc(d.name)}</b>${mini('restore:'+d.id+':'+d.revision,'恢复')}</div>`).join('')||'没有已删除的菜品'))
+}
+function feedback(d){
+  const rows=state.orders.filter(o=>o.review&&o.items.some(item=>item.id===d.id))
+  return rows.length?'<h3>用餐反馈</h3>'+rows.map(o=>'<p>#'+o.id+' · '+esc(o.review.rating)+' '+esc(o.review.comment)+'</p>').join(''):''
+}
+let alarms=[]
+function countdown(minutes,step){
+  if(!Number.isSafeInteger(minutes)||minutes<1||minutes>1440)return tell('请核对步骤时间')
+  ring('soft').catch(()=>{})
+  alarms.push({end:Date.now()+minutes*60000,label:'步骤 '+step})
+  clocks()
+}
+function clocks(){
+  const now=Date.now()
+  for(const el of document.querySelectorAll('[data-until]')){
+    const seconds=Math.ceil((+el.dataset.until-now)/1000)
+    el.disabled=seconds>0
+    el.textContent=seconds>0?Math.ceil(seconds/60)+' 分钟后可催单':'轻轻催一下'
+  }
+  const panel=modal.open?$('#dialogClock'):$('#alarms')
+  if(modal.open&&$('#alarms'))$('#alarms').innerHTML=''
+  if(!panel)return
+  if(alarms.some(a=>a.end<=now)){
+    tell('时间到 · '+alarms.filter(a=>a.end<=now).map(a=>a.label).join('、'))
+    ring('bell').catch(()=>{})
+    alarms=alarms.filter(a=>a.end>now)
+  }
+  panel.innerHTML=alarms.map((a,i)=>{
+    const n=Math.ceil((a.end-now)/1000)
+    return mini('stopClock:'+i,a.label+' '+Math.floor(n/60)+':'+String(n%60).padStart(2,'0')+' ×')
+  }).join('')
+}
+setInterval(clocks,1000)
+
+function memory(){
+  const done=state.orders.filter(o=>o.status===2),days=new Map(),hours=new Map(),scenes=new Map()
+  for(const o of done){
+    const dt=new Date(o.date+8*3600000).toISOString()
+    const day=dt.slice(0,10),hour=dt.slice(11,13)+':00'
+    days.set(day,(days.get(day)||0)+1)
+    hours.set(hour,(hours.get(hour)||0)+1)
+    scenes.set(o.scene||'日常用餐',(scenes.get(o.scene||'日常用餐')||0)+1)
+  }
+  const ranked=m=>[...m].sort((a,b)=>b[1]-a[1])
+  const medals=[done.length&&'初次掌勺',done.length>=10&&'米其林大厨',done.some(o=>o.items.every(d=>d.time<=15))&&'快手炒菜王',done.some(o=>o.items.some(d=>/甜|蛋糕/.test(d.category+d.name)))&&'甜点魔术师'].filter(Boolean)
+  const lines=['瑶瑶小厨 · 我们的干饭日历',days.size+' 天一起吃饭 · 大厨完成 '+done.length+' 单','最常点餐 · '+(ranked(hours)[0]?.[0]||'暂无记录'),'最爱菜品',...insights(done).dishes.map((d,i)=>(i+1)+'  '+d.name+'  ·  '+d.count+' 单'),'用餐场景',...ranked(scenes).map(([k,n])=>k+'  ·  '+n+' 单'),'主厨勋章',...medals,'Made with love by WTW for CYM ♡']
+  show(`<h2>我们的干饭日历</h2><div class="memory">${lines.slice(1).map(t=>'<p>'+esc(t)+'</p>').join('')}</div>
+    ${mini('saveReport','保存纪念卡片')}<h3>用餐记录</h3><div class="tools">${mini('prevMonth','上月')}<b id="month"></b>${mini('nextMonth','下月')}</div><div id="days"></div>`)
+  const now=new Date(Date.now()+28800000)
+  let month=now.getUTCMonth()
+  function calendar(){
+    const first=new Date(Date.UTC(now.getUTCFullYear(),month,1))
+    const prefix=first.toISOString().slice(0,7)
+    $('#month').textContent=prefix
+    const count=new Date(Date.UTC(now.getUTCFullYear(),month+1,0)).getUTCDate()
+    $('#days').innerHTML=[...'日一二三四五六'].map(d=>'<b>'+d+'</b>').join('')+'<i></i>'.repeat(first.getUTCDay())+
+      Array.from({length:count},(_,i)=>{
+        const n=days.get(prefix+'-'+String(i+1).padStart(2,'0'))
+        return n?'<mark>'+(i+1)+'<small>'+n+'单</small></mark>':'<div>'+(i+1)+'</div>'
+      }).join('')
+  }
+  calendar()
+  $('[data-act=prevMonth]').onclick=()=>{month--;calendar()}
+  $('[data-act=nextMonth]').onclick=()=>{month++;calendar()}
+  $('[data-act=saveReport]').onclick=()=>{
+    const canvas=document.createElement('canvas')
+    canvas.width=900;canvas.height=lines.length*72+110
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='#fff6be';ctx.fillRect(0,0,canvas.width,canvas.height)
+    ctx.fillStyle='#385726'
+    lines.forEach((line,i)=>{
+      ctx.font=i?'32px sans-serif':'bold 44px sans-serif'
+      ctx.fillText(line,60,85+i*72,780)
+    })
+    const a=document.createElement('a')
+    a.download='瑶瑶小厨.png';a.href=canvas.toDataURL();a.click()
+  }
+}
+let publicKey=''
+async function notifications(){
+  const prefs=await api('notify',{action:'get'})
+  publicKey=prefs.publicKey
+  show(`<h2>锁屏通知</h2><p>每个账号保存一台设备的订阅。仅发送订单编号和进度，启用 Bark 后通过其服务发送。</p>
+    <p>Web Push · ${prefs.web?'已开启':'未开启'}　Bark · ${prefs.bark?'已开启':'未开启'}</p>
+    <small>iPhone 请从主屏幕启动小厨，并允许通知。</small>
+    <div class="tools">${mini('webPush','启用本机 Web Push')+mini('bark','配置 Bark')+mini('testPush','发送测试')+mini('noPush','关闭通知')}</div>`)
+}
+async function subscribe(){
+  if(!('Notification' in window)||!navigator.serviceWorker||!window.PushManager)throw Error('请在支持通知的主屏幕 App 中启用')
+  if(await Notification.requestPermission()!=='granted')throw Error('没有通知权限')
+  const registration=await navigator.serviceWorker.ready
+  const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey})
+  await api('notify',{action:'web',subscription})
+  return notifications()
+}
+async function cleanup(){
+  const plan=await api('cleanup',{})
+  show(`<h2>清理临时预览图</h2><p>仅处理超过 24 小时、带临时标记且没有引用的预览图。每次最多 100 张，删除后无法恢复。</p>
+    <p>本次可清理 ${plan.count} 张</p>
+    ${plan.count?mini('purge:'+plan.id,'清理本批图片'):''}
+    ${mini('daily:'+(plan.daily?'off':'on'),plan.daily?'关闭每日自动清理':'启用每日自动清理')}`)
+}
+const fail=e=>tell(e.message||'操作失败')
+
 function order(o){
   return `<section><footer><b>订单 #${o.id} · ${new Date(o.date).toLocaleString('zh-CN')}</b><mark>${o.receivedAt?'已收餐':o.preparing?'备菜中':statuses[o.status]}</mark></footer>
     ${o.guest?'<p>'+esc(o.guest.nickname)+' 的订单</p>'+dietNote(o.guest):''}
     ${o.status===1&&o.readyAt?'<p>预计出餐 · '+new Date(o.readyAt).toLocaleString('zh-CN',{dateStyle:'short',timeStyle:'short'})+'</p>':''}
     ${o.scene?'<p class="reservation">'+esc(o.scene)+' · '+(o.scheduled?'预约 '+new Date(o.scheduled).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'}):'尽快做好')+'</p>':''}
     ${o.items.map((d,i)=>`<div class="line">${pic(d)}<b>${esc(d.name)} × ${d.qty}${d.options?'<small class="taste">'+esc(preference(d.options))+'</small>':''}</b>${chef?button('recipe:'+o.id+':'+i,'制作教程','pill'):''}</div>`).join('')}
+    ${orderExtras(o)}
     ${o.note?'<p>留言 · '+esc(o.note)+'</p>':''}
     ${!chef&&o.status===2&&!o.receivedAt?button('received:'+o.id,'确认收餐','primary'):''}
     ${chef&&o.status===0?button('estimate:'+o.id,'先备菜或填写预计时间','pill'):''}
-    ${chef&&o.preparing?button('cook:'+o.id,'开始制作','primary'):chef&&o.status<2?button('status:'+o.id+':'+(o.status+1),o.status?'做好啦':'接单并开始制作','primary'):''}</section>`
+    ${chef&&o.preparing?button('cook:'+o.id,'开始制作','primary'):chef&&o.status<2&&!o.extra?button('status:'+o.id+':'+(o.status+1),o.status?'做好啦':'接单并开始制作','primary'):''}</section>`
 }
 function render(){
   if(!state.role){
@@ -151,21 +395,23 @@ function render(){
   $('#root').innerHTML=`<header><div>${logo}<nav>${tabs.map(([p,k,t])=>button(p,icon(k)+t,page===p?'on':'')).join('')}</nav>
     ${button('profile',avatar()+'<span>'+esc(current().nickname)+'</span>'+icon('down'),'profile')}</div></header>
     <main>${page==='menu'&&!chef?`<aside><div><b>♥ &nbsp; Cooking for You</b><h1>瑶瑶公主想要吃什么？</h1>${signature}</div>${kitty}</aside>`:''}
-    ${page==='orders'?`<h2>${chef?'接单台':'我的订单'}</h2>${chef?kitchenPanel()+shoppingPanel():''}${state.orders.map(order).join('')||empty('还没有订单')}`:
+    <div id="alarms"></div>${page==='orders'?`<h2>${chef?'接单台':'我的订单'}</h2><div class="tools">${mini('wishes','心愿单')+mini('memory','干饭日历')+(state.cloud?mini('notifications','锁屏通知'):'')}</div>${chef?kitchenPanel()+shoppingPanel():''}${state.orders.map(order).join('')||empty('还没有订单')}`:
     `${chef?'':kitchenPanel()}<div class="title"><h2>${page==='likes'?'我的收藏':managing()?'菜品管理':'今日菜单'}</h2>${managing()?button('edit',icon('plus')+'新增菜品','pill'):button('manage','菜品管理','pill')}</div>
-    ${managing()?'<div class="tools">'+button('import','图片 / 正文导入','pill')+button('link','小红书导入','pill')+button('arrange','分类与排序','pill')+'</div>':''}
+    ${managing()?'<div class="tools">'+button('import','图片 / 正文导入','pill')+button('link','小红书导入','pill')+button('arrange','分类与排序','pill')+mini('trash','回收站')+(state.cloud&&chef?mini('cleanup','清理预览图'):'')+'</div>':''}
+    ${finder()}
     ${page==='menu'||page==='manage'?'<div class="cats">'+cats.map((c,i)=>button('cat:'+i,esc(c),c===cat?'on':'')).join('')+'</div>':''}
-    <div class="grid">${items.map(card).join('')||empty('点一下爱心，收藏喜欢的菜')}</div>`}
+    <div class="grid">${items.filter(match).map(card).join('')||empty('没有符合条件的菜品')}</div>`}
     ${count&&!managing()?button('bag',icon('bag')+' 已选 '+count+' 份　 查看餐袋 →','bag'):''}</main>`
+  clocks()
   function empty(t){return '<center>'+kitty+'<p>'+t+'</p></center>'}
 }
 const cartOpen=()=>modal.open&&$('#order')
 let custom={},scene=scenes[0],when='',prepOpen=false
 function clearDraft(){
-  cart={};note='';key=null;custom={};scene=scenes[0];when=''
+  coupon='';cart={};note='';key=null;custom={};scene=scenes[0];when=''
 }
 function persist(){
-  if(!saveDraft(cart,note,key,custom,scene,when))tell('浏览器未能保存草稿')
+  if(!saveDraft(cart,note,key,custom,scene,when,coupon))tell('浏览器未能保存草稿')
 }
 const closed=()=>state.kitchen?.mode===modes[2]
 const select=(name,label,choices,current)=>`<label>${label}<select name="${name}">${choices.map(v=>`<option ${current===v?'selected':''}>${v}</option>`).join('')}</select></label>`
@@ -180,7 +426,7 @@ function account(){
   const p=current()
   if(!state.profile)return tell('资料正在同步，请稍后重新打开')
   show(`<h2 class="pair">${avatar()}${esc(p.nickname)}</h2>
-    <div class="tools">${button('stats','用餐统计','pill')}${chef?button('sounds','新单提示音','pill'):''}</div>
+    <div class="tools">${state.cloud?mini('notifications','锁屏通知'):''}${button('stats','用餐统计','pill')}${chef?button('sounds','新单提示音','pill'):''}</div>
     <form id="account" data-rev="${p.revision}">
     <label>昵称<input name="nickname" value="${esc(p.nickname)}" required maxlength="16"></label>
     ${state.media?'<label>更换头像<input name="photo" type="file" accept="image/*"></label>':''}
@@ -298,6 +544,7 @@ function shoppingPanel(){
   return `<details class="shopping" ${prepOpen?'open':''}><summary>备料清单 · 已备齐 ${rows.length-left}/${rows.length}</summary>
     ${rows.length?`<p>按未完成订单的菜谱和份数汇总。分量、加料与忌口请对照订单调整。</p>
     ${rows.map((i,n)=>`<label><input type="checkbox" data-prep="${n}" ${i.ready?'checked':''}><b>${esc(i.text)}</b><small>${i.orders.map(id=>'#'+id).join(' ')}</small></label>`).join('')}
+    ${rows.map((i,n)=>i.key.startsWith('buy:')?mini('removeBuy:'+n,'移除 '+esc(i.text)):'').join('')}
     ${left?button('copy','复制待采购清单 · '+left,'pill'):'全部备齐啦！'}`:'<p>收到订单后，所需食材会出现在这里。</p>'}</details>`
 }
 async function copyList(){
@@ -311,38 +558,66 @@ function bag(){
   show(`<h2>我的餐袋</h2>${chosen().map(d=>`<div class="line">${pic(d)}<b>${esc(d.name)}</b>${step(d)}</div>
     ${button('taste:'+d.id,esc(preference(custom[d.id]||{avoid:current().avoid})||'选择口味、分量和忌口')+' ›','customize')}`).join('')}
     ${dietNote(current())}<form id="order" data-profile="${current().revision}">${select('scene','用餐场景',scenes,scene)}
+    ${select('coupon','赠送一张趣味券（可选）',['',...coupons],coupon)}
     <label>预约就餐时间（留空表示尽快）<input type="datetime-local" name="when" value="${esc(when)}"></label>
     <label>给大厨留言<textarea name="note" maxlength="200" placeholder="比如，今天想多加一个蛋～">${esc(note)}</textarea></label>
     <button class="primary" ${closed()?'disabled':''}>${closed()?'已打烊，餐袋已保留':'确认下单'}</button></form>`)
   modal.scrollTop=top
 }
+function detailMedia(d){
+  const parts=[]
+  const poster=d.coverUrl||(d.images?.[0]?proxyMedia(d.images[0],d,'image',0):'')
+  if(d.videoUrl){
+    parts.push(`<video class="dish-video" controls playsinline webkit-playsinline preload="metadata" ${poster?`poster="${esc(poster)}"`:''} src="${esc(proxyMedia(d.videoUrl,d,'video',0))}"></video>`)
+  }
+  if(d.images?.length>1){
+    const list=d.coverUrl&&!d.images.includes(d.coverUrl)?[d.coverUrl,...d.images]:d.images
+    parts.push(`<div class="gallery">${list.map((u,i)=>`<img class="real" loading="lazy" src="${esc(proxyMedia(u,d,'image',i))}" ${i===0?`data-fallback="/${d.pic}.webp"`:'data-hide-err="1"'} alt="">`).join('')}</div>`)
+  }else if(!d.videoUrl){
+    parts.push(pic(d))
+  }
+  return parts.join('')
+}
 function detail(d,live){
   const info=managing()?recipe(d):null
-  show(`<div class="detail">${pic(d)}<h2>${esc(d.name)}</h2>${d.time} 分钟 · ${esc(d.category)}<p>${esc(d.desc)}</p>${tags(d)}</div>
-    ${info?`${info.missing.length?'<mark class="warn">待完善配料/步骤</mark>':''}
+  show(`<div class="detail">${detailMedia(d)}<h2>${esc(d.name)}</h2>${d.time} 分钟 · ${esc(d.category)}<p>${esc(d.desc)}</p>${tags(d)}</div>
+    ${feedback(d)}${info?`${info.missing.length?'<mark class="warn">待完善配料/步骤</mark>':''}
     <h3>食材与用量</h3><p class="ingredients">${esc(d.ingredients)||'待补充'}</p>
-    <h3>制作步骤</h3><ol>${info.stepsList.map(t=>'<li>'+esc(t.text)+'</li>').join('')}</ol>
+    <h3>制作步骤</h3><ol>${info.stepsList.map(t=>'<li>'+esc(t.text)+(chef&&t.durationMin?mini('clock:'+t.durationMin+':'+t.stepNo,'倒计时 '+t.durationMin+' 分钟'):'')+'</li>').join('')}</ol>
     ${d.sourceUrl?'<a target="_blank" rel="noopener noreferrer" href="'+esc(d.sourceUrl)+'">查看小红书原文 ↗</a>':''}
     ${live?button('edit:'+d.id,info.missing.length?'补全菜谱':'编辑菜谱','primary'):''}`:d.soldOut?'<mark>今日售罄 · 明天恢复</mark>':button('taste:'+d.id,cart[d.id]?'修改口味':'选口味并加入餐袋','primary')}`)
 }
 function coverChoices(d){
-  if(!state.media||d.id||(!photos.length&&!d.coverUrl))return ''
+  const remoteUrls=Array.isArray(d.images)?d.images:[]
+  if(d.id||(!photos.length&&!remoteUrls.length&&!d.coverUrl))return ''
   const n=d.coverIndex
-  const caption=d.crop?'已选 · 成品实图裁剪':d.coverUrl?'已选 · 笔记原图':photos[n]?'已选 · 原图 '+(n+1):'未匹配成品图，可手动选择'
+  const usePhotos=state.media&&photos.length>0
+  const caption=d.crop?'已选 · 成品实图裁剪':d.coverUrl?'已选 · 笔记原图':(usePhotos&&photos[n])?'已选 · 原图 '+(n+1):remoteUrls.length?'已选 · 链接图 '+((n>=0&&remoteUrls[n]?n:0)+1):'未匹配成品图，可手动选择'
   const option=(value,src,label,checked)=>`<label>
     <input type="radio" name="pic" value="${value}" data-label="已选 · ${label}" ${checked?'checked':''}>
     <img src="${esc(src)}" loading="lazy" alt="${label}"><span>${label}</span></label>`
+  const defaultRemote=!d.crop&&!d.coverUrl&&!(usePhotos&&photos[n])?(n>=0&&remoteUrls[n]?n:0):-1
   return `<div class="coverPick"><b>${caption}</b>
     <div class="photoChoices">
     ${d.crop?option('crop',d.crop.preview,'成品实图裁剪',true):''}
-    ${photos.map((p,i)=>option('file:'+i,p.preview,'原图 '+(i+1),!d.crop&&i===n)).join('')}
+    ${usePhotos?photos.map((p,i)=>option('file:'+i,p.preview,'原图 '+(i+1),!d.crop&&i===n)).join(''):''}
+    ${remoteUrls.map((u,i)=>option('remote:'+i,proxyMedia(u,d,'image',i),'链接图 '+(i+1),i===defaultRemote)).join('')}
     </div><small>${d.cropFailed?'裁剪失败，已保留原图。':''}请核对封面，点击图片可更换。</small></div>`
+}
+function importedMediaHtml(d){
+  const remoteUrls=Array.isArray(d.images)?d.images:[]
+  if(!d.videoUrl&&(!d.id||!remoteUrls.length))return ''
+  return `<div class="importedMedia">
+    ${d.videoUrl?`<div class="videoPrev"><video class="dish-video" controls playsinline webkit-playsinline preload="metadata" src="${esc(proxyMedia(d.videoUrl,d,'video',0))}"></video>${button('rmVideo','移除视频','pill')}</div>`:''}
+    ${d.id&&remoteUrls.length?`<div class="thumbs">${remoteUrls.map((u,i)=>`<div class="thumb"><img src="${esc(proxyMedia(u,d,'image',i))}" alt="">${button('rmImg:'+i,'×','rm','移除图片')}</div>`).join('')}</div>`:''}
+  </div>`
 }
 function fields(d){
   const field=(k,t,n,area=false)=>`<label>${t}${area?`<textarea name="${k}" maxlength="${n}">${esc(d[k])}</textarea>`:`<input name="${k}" maxlength="${n}" value="${esc(d[k])}" ${k==='time'?'type="number" min="1" max="999"':''} ${k==='desc'?'':'required'}>`}</label>`
+  const hasAutoCover=d.coverUrl||d.crop||(state.media&&photos[d.coverIndex])||(!d.id&&d.images?.length)
   return `${field('name','菜名',30)}<div class="pair"><label>分类<input list="categoryOptions" name="category" maxlength="10" value="${esc(d.category)}" required></label>${field('time','用时（分钟）',3)}</div>
-    <label>特色标签（最多 8 个，用逗号分隔）<input name="tags" value="${esc(d.tags?.join('，'))}" placeholder="低脂，快手菜，私房招牌"></label>
-    ${field('desc','简介',80)}${coverChoices(d)}内置封面<div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!d.coverUrl&&!d.crop&&!(state.media&&photos[d.coverIndex])&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
+    ${select('heat','辣度',heat,d.heat)}<label>特色标签（最多 8 个，用逗号分隔）<input name="tags" value="${esc(d.tags?.join('，'))}" placeholder="低脂，快手菜，私房招牌"></label>
+    ${field('desc','简介',80)}${importedMediaHtml(d)}${coverChoices(d)}内置封面<div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!hasAutoCover&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
     ${d.coverUrl?`<label class="original"><input type="radio" name="pic" value="custom" data-label="已选笔记原图" ${d.crop?'':'checked'}>${pic(d)} ${d.id?'保留原封面':'笔记原图'}</label>`:''}
     ${state.media?'<label>更换为照片<input type="file" accept="image/*" name="photo"></label>':''}
     ${field('ingredients','食材和用量（如 鸡蛋 2 个）',1000,true)}${field('steps','制作步骤（每行一步，注明火候和时间）',5000,true)}
@@ -350,8 +625,8 @@ function fields(d){
     <label><input type="checkbox" name="active" ${d.active?'checked':''}> 在菜单上架</label>`
 }
 function edit(d={pic:0,time:20,active:true}){
-  editing=d
-  show(`<h2>${d.id?'编辑菜谱':'新增菜品'}</h2><form id="dish">${fields(d)}
+  editing={...d,images:[...(d.images||[])],videoUrl:d.videoUrl||''}
+  show(`<h2>${d.id?'编辑菜谱':'新增菜品'}</h2>${d.id?'':`<div class="tools">${button('link','从小红书链接导入','pill')}</div>`}<form id="dish">${fields(editing)}
     <button class="primary">保存菜谱</button>${d.id?button('remove','删除菜品','danger'):''}</form>`)
   if(d.id)validate($('#dish'))
 }
@@ -380,8 +655,18 @@ async function payload(form,d){
     const file=photos[Number(pic.split(':')[1])]
     coverUrl=file.url??=await upload(file.blob)
   }
-  return {tags:labels,id:d.id,revision:d.revision,name,category,time:+time,desc,ingredients,steps,active:!!active,
-    pic:Number.isInteger(+pic)?+pic:d.pic,coverUrl,sourceType:d.sourceType,sourceUrl:d.sourceUrl}
+  if(pic?.startsWith('remote:')&&!photo?.size){
+    const idx=Number(pic.split(':')[1])
+    const remoteUrl=d.images?.[idx]
+    if(remoteUrl&&state.media){
+      try{
+        const r=await fetch(proxyMedia(remoteUrl,d,'image',idx))
+        if(r.ok)coverUrl=await upload(await compress(await r.blob()))
+      }catch{}
+    }
+  }
+  return {heat:form.elements.heat.value,tags:labels,id:d.id,revision:d.revision,name,category,time:+time,desc,ingredients,steps,active:!!active,
+    pic:Number.isInteger(+pic)?+pic:d.pic,coverUrl,images:d.images||[],videoUrl:d.videoUrl||'',sourceType:d.sourceType,sourceUrl:d.sourceUrl}
 }
 async function saveDish(form){
   if(!validate(form))return tell('请补全后上架，或取消上架暂存')
@@ -612,6 +897,16 @@ async function saveAll(){
   }catch{summary.textContent='未能确认保存结果，请先检查菜单'}
   finally{busy=false}
 }
+document.addEventListener('error',e=>{
+  const el=e.target
+  if(el?.tagName!=='IMG')return
+  if(el.dataset.hideErr){el.remove();return}
+  if(el.dataset.fallback){
+    el.classList.remove('real')
+    el.src=el.dataset.fallback
+    delete el.dataset.fallback
+  }
+},true)
 document.addEventListener('click',e=>{
   const act=e.target.closest('[data-act]')?.dataset.act
   if(!act||busy)return
@@ -621,6 +916,51 @@ document.addEventListener('click',e=>{
     case 'taste':return customize(d)
     case 'settings':return settings()
     case 'copy':return copyList()
+    case 'filters':return filters()
+    case 'resetFilter':filter={query:'',time:'全部用时',heat:[]};modal.close();render();return
+    case 'spin':return spin(id||1)
+    case 'drawBag':return refill(draw)
+    case 'fridge':return fridge()
+    case 'suggestBag':return refill([suggestions[id]])
+    case 'buy':return post('buy',{names:suggestions[id].missing},()=>tell('已加入备料清单'))
+    case 'removeBuy':return post('buy',{names:[state.shopping[id].text],remove:true})
+    case 'trash':return trash()
+    case 'restore':return post('dish/restore',{id,revision:+y},()=>tell('已恢复为下架草稿'))
+    case 'cancel':if(confirm('确认取消这份订单？'))return post('order/action',{id,action:a});return
+    case 'nudge':case 'merge':case 'split':case 'decline':return post('order/action',{id,action:a,request:y})
+    case 'reject':return specialForm(a,id,'拒绝接单','<label>原因<input name="reason" maxlength="100" required></label>')
+    case 'extra':return specialForm(a,id,'申请加菜',`<label>菜品<select name="dishId" required>${state.menu.filter(available).map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></label>
+      <label>份数<input name="qty" type="number" min="1" max="20" value="1" required></label><label>口味要求<input name="note" maxlength="80"></label>`)
+    case 'review':return specialForm(a,id,'这顿饭怎么样？',select('rating','表情评分',['',...ratings],'')+'<label>一句短评<input name="comment" maxlength="100"></label>')
+    case 'serve':return specialForm(a,id,'上传出餐实拍并完成',uploadField('成品照片',true))
+    case 'again':return refill(orderById(id).items,true)
+    case 'wishes':return wishes()
+    case 'newWish':return specialForm('wish',0,'我想吃','<label>菜名<input name="name" maxlength="30" required></label><label>想吃的理由<input name="reason" maxlength="100"></label>'+uploadField('参考截图'))
+    case 'plan':{
+      const w=state.wishes.find(w=>w.id===id)
+      return specialForm(a,id,'安排心愿',select('status','状态',wishStates.slice(1),w.status)+`<input type="hidden" name="revision" value="${w.revision}"><label>回复<input name="reply" maxlength="100" value="${esc(w.reply)}"></label>`)
+    }
+    case 'wishDish':{
+      const w=state.wishes.find(w=>w.id===id)
+      return post('dish/wish',{id:w.id,revision:w.revision},()=>tell('已生成下架草稿，请补全菜谱'))
+    }
+    case 'memory':return memory()
+    case 'prevMonth':case 'nextMonth':case 'saveReport':return
+    case 'clock':return countdown(id,y)
+    case 'stopClock':alarms.splice(id,1);return clocks()
+    case 'notifications':return notifications().catch(fail)
+    case 'webPush':return subscribe().catch(fail)
+    case 'bark':return specialForm(a,0,'配置 Bark','<label>设备 Key<input type="password" name="key" autocomplete="off" required></label>'+select('sound','铃声',['bell','birdsong','chime','minuet'],'bell'))
+    case 'testPush':return api('notify',{action:'test'}).then(r=>tell(r.sent?'通知已提交':'发送失败，请检查订阅')).catch(fail)
+    case 'noPush':return api('notify',{action:'off'}).then(notifications).catch(fail)
+    case 'purge':
+      if(confirm('确定永久删除本批未引用的预览图？'))return api('cleanup',{confirm:x}).then(r=>{modal.close();tell('已清理 '+r.deleted+' 张')}).catch(fail)
+      return
+    case 'daily':
+      if(x==='on'&&!confirm('启用后将每天自动删除符合条件的临时图片，确定开启？'))return
+      return api('cleanup',{daily:x==='on'}).then(r=>{modal.close();tell(r.daily?'已开启每日清理':'已关闭每日清理')}).catch(fail)
+    case 'cleanup':return cleanup().catch(fail)
+
     case 'profile':return account()
     case 'stats':return stats()
     case 'sounds':return sounds()
@@ -647,6 +987,23 @@ document.addEventListener('click',e=>{
     case 'recipe':return detail(state.orders.find(o=>o.id===id).items[+y],false)
     case 'status':return post('status',{id,status:+y})
     case 'edit':if(x&&!d)return tell('菜品已更新');return edit(d)
+    case 'rmVideo':{
+      const draftForm=e.target.closest('.draft')
+      const target=draftForm?drafts[+draftForm.dataset.index]:editing
+      if(target)target.videoUrl=''
+      e.target.closest('.videoPrev')?.remove()
+      return
+    }
+    case 'rmImg':{
+      const draftForm=e.target.closest('.draft')
+      const target=draftForm?drafts[+draftForm.dataset.index]:editing
+      if(target?.images){
+        target.images.splice(id,1)
+        const box=e.target.closest('.importedMedia')
+        if(box)box.outerHTML=importedMediaHtml(target)
+      }
+      return
+    }
     case 'remove':
       if(confirm('确认删除「'+editing.name+'」吗？删除后将从菜单、收藏与当前餐袋中移除，不影响历史订单'))
         return post('dish/delete',{id:editing.id,revision:editing.revision},()=>tell('菜品已删除'))
@@ -696,14 +1053,25 @@ document.addEventListener('change',e=>{
   }
 })
 document.addEventListener('input',e=>{
+  if(e.target.id==='query'){
+    filter.query=e.target.value
+    const items=state.menu.filter(d=>(managing()||d.active)&&match(d)&&(page==='likes'?state.favorites.includes(d.id):cat==='全部'||cat===d.category))
+    $('.grid').innerHTML=items.map(card).join('')||'<center>没有符合条件的菜品</center>'
+    return
+  }
   if(!e.target.closest('#order'))return
   const b=new FormData($('#order'))
-  note=b.get('note');scene=b.get('scene');when=b.get('when');key=null;persist()
+  coupon=b.get('coupon');note=b.get('note');scene=b.get('scene');when=b.get('when');key=null;persist()
 })
 document.addEventListener('submit',e=>{
   e.preventDefault()
   const b=Object.fromEntries(new FormData(e.target))
   if(busy)return
+  if(e.target.id==='filters'){
+    filter.heat=new FormData(e.target).getAll('heat');filter.time=b.time;modal.close();return render()
+  }
+  if(e.target.id==='special')return submitSpecial(e.target,b).catch(fail)
+  if(e.target.id==='fridge')return recommend(b).catch(fail)
   if(e.target.id==='account')return saveAccount(e.target)
   if(e.target.id==='arrange')return saveArrangement(e.target)
   if(e.target.id==='estimate')return post('status',{id:+e.target.dataset.id,status:1,eta:b.eta?+b.eta:null,preparing:!!b.preparing})
@@ -724,7 +1092,7 @@ document.addEventListener('submit',e=>{
     if(closed())return tell('厨房已打烊，餐袋已保留')
     note=b.note;scene=b.scene;when=b.when
     key??=crypto.randomUUID();persist()
-    post('order',{profileRevision:+e.target.dataset.profile,key,note,scheduled,scene,items:chosen().map(({id})=>({id,qty:cart[id],options:custom[id]}))},()=>{
+    post('order',{coupon:b.coupon,profileRevision:+e.target.dataset.profile,key,note,scheduled,scene,items:chosen().map(({id})=>({id,qty:cart[id],options:custom[id]}))},()=>{
       clearDraft();persist();page='orders';tell('已下单，等大厨接单啦！')
     })
   }

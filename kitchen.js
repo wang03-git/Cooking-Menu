@@ -1,5 +1,9 @@
+import {pinyin} from 'pinyin-pro'
+import {coupons,ratings,wishStates,heat,due} from './public/options.js'
+import {maxPhotos} from './public/import-limits.js'
 import {recipe} from './public/recipe.js'
 import {safeLink,mediaPath} from './imports.js'
+import {normalizeMediaUrl} from './xhs.js'
 import {modes,scenes,spice,portions,avoid} from './public/options.js'
 import {shopping} from './prep.js'
 
@@ -58,9 +62,115 @@ function profile(b,revision){
   return {nickname:field(b.nickname,16),avatar,avoid:options({avoid:b.avoid}).avoid,
     allergies:field(b.allergies??'',100,true),diet:field(b.diet??'',100,true),revision:revision+1}
 }
+function photo(url){
+  const value=field(url??'',64,true)
+  check(!value||mediaPath.test(value))
+  return value
+}
+function orderAction(s,role,b){
+  const o=s.orders.find(row=>row.id===b.id)
+  check(o,409)
+  const now=Date.now()
+  const guest=['cancel','extra','nudge','review'].includes(b.action)
+  check(role===(guest?'guest':'chef'),403)
+  switch(b.action){
+    case 'cancel':case 'reject':
+      check(o.status===0,409)
+      if(!guest)o.reason=field(b.reason,100)
+      o.status=guest?3:4
+      break
+    case 'nudge':
+      check(o.status===1&&now>=due(o),409)
+      check(!o.nudgedAt||now-o.nudgedAt>=300000,429)
+      o.nudgedAt=now
+      break
+    case 'extra':{
+      check(o.status===1&&!o.extra,409)
+      check(s.kitchen?.mode!==modes[2],423)
+      const d=s.menu.find(d=>d.id===b.dishId&&!d.deletedAt&&d.active)
+      check(d&&d.soldDay!==kitchenDay(),410)
+      check(Number.isInteger(b.qty)&&b.qty>0&&b.qty<=20)
+      o.extra={...d,...recipe(d),qty:b.qty,options:options({avoid:s.profiles?.guest?.avoid,note:b.note}),request:crypto.randomUUID()}
+      break
+    }
+    case 'merge':case 'split':case 'decline':{
+      check(o.status===1&&o.extra&&b.request===o.extra.request,409)
+      if(b.action==='merge'){
+        check(o.items.length<100)
+        o.items.push(o.extra)
+      }
+      if(b.action==='split'){
+        s.orders.unshift({id:s.orders.length+1,key:'extra-'+o.extra.request,guest:o.guest,items:[o.extra],
+          note:'来自订单 #'+o.id,scene:o.scene,date:now,status:0})
+      }
+      o.extraResult={merge:'已合并加菜',split:'已另立订单 #'+s.orders[0].id,decline:'本次无法加菜'}[b.action]
+      delete o.extra
+      break
+    }
+    case 'review':{
+      check(o.status===2&&!o.review,409)
+      const comment=field(b.comment??'',100,true)
+      check((b.rating||comment)&&(!b.rating||ratings.includes(b.rating)))
+      o.review={rating:b.rating||'',comment}
+      break
+    }
+    default:throw 400
+  }
+}
+function listFor(s){
+  return [...shopping(s.orders),...(s.purchases||[]).map(name=>({key:'buy:'+name,text:name,orders:[]}))]
+}
 export function change(s,role,path,b){
   check(role==='guest'||role==='chef',403)
   const find=id=>s.menu.find(d=>d.id===id&&!d.deletedAt)
+  if(path==='/dish/restore'){
+    const d=s.menu.find(row=>row.id===b.id)
+    check(d?.deletedAt&&d.revision===b.revision,409)
+    const c=catalog(s)
+    if(!c.categories.includes(d.category))c.categories.push(d.category)
+    if(c.ids.length)c.ids.push(d.id)
+    c.revision++
+    delete d.deletedAt
+    delete d.deletedByRole
+    Object.assign(d,{active:false,soldDay:null,updatedByRole:role,revision:d.revision+1})
+    s.version++
+    return {ok:true,id:d.id}
+  }
+  if(path==='/dish/wish'){
+    check(role==='chef',403)
+    const w=s.wishes?.find(w=>w.id===b.id)
+    check(w&&w.revision===b.revision&&w.status==='安排中'&&!w.dishId,409)
+    const result=change(s,role,'/dish',{name:w.name,category:'心愿菜',time:20,pic:0,coverUrl:w.image,active:false,desc:w.reason.slice(0,80)})
+    w.dishId=result.id
+    w.revision++
+    return result
+  }
+  if(path==='/wish'){
+    s.wishes??=[]
+    if(role==='guest'){
+      check(!b.id&&s.wishes.length<500)
+      s.wishes.unshift({id:s.wishes.length+1,name:field(b.name,30),reason:field(b.reason??'',100,true),
+        image:photo(b.image),status:wishStates[0],revision:0})
+    }else{
+      const w=s.wishes.find(w=>w.id===b.id)
+      check(w&&b.revision===w.revision,409)
+      check(wishStates.slice(1).includes(b.status))
+      Object.assign(w,{status:b.status,reply:field(b.reply??'',100,true),revision:w.revision+1})
+    }
+    s.version++
+    return
+  }
+  if(path==='/buy'){
+    check(Array.isArray(b.names)&&b.names.length<=20)
+    const names=b.names.map(n=>field(n,60))
+    const set=new Set(s.purchases)
+    for(const n of names)b.remove&&role==='chef'?set.delete(n):set.add(n)
+    check(set.size<=200)
+    s.purchases=[...set]
+    s.prepared=(s.prepared||[]).filter(key=>!key.startsWith('buy:')||set.has(key.slice(4)))
+    s.version++
+    return
+  }
   if(path==='/profile'){
     s.profiles??={}
     const rev=s.profiles[role]?.revision??0
@@ -115,11 +225,20 @@ export function change(s,role,path,b){
     const coverUrl=field(b.coverUrl??'',64,true),sourceUrl=field(b.sourceUrl??'',2048,true)
     check(!coverUrl||mediaPath.test(coverUrl))
     check(!sourceUrl||safeLink(sourceUrl))
+    check(b.images==null||(Array.isArray(b.images)&&b.images.length<=maxPhotos))
+    const images=(b.images??[]).map(u=>{
+      const s=normalizeMediaUrl(field(u,2048,true))
+      if(!s)return ''
+      check(mediaPath.test(s)||safeLink(s,true))
+      return s
+    }).filter(Boolean)
+    const videoUrl=b.videoUrl?normalizeMediaUrl(field(b.videoUrl,2048,true)):''
+    check(!videoUrl||safeLink(videoUrl,true))
     const tags=b.tags??old?.tags??[]
     check(Array.isArray(tags)&&tags.length<=8)
-    const dish={tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??s.menu.length+1,revision,name:field(b.name,30),category:categoryName(b.category),
+    const dish={heat:choice(b.heat??old?.heat,heat),tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??s.menu.length+1,revision,name:field(b.name,30),category:categoryName(b.category),
       desc:field(b.desc??'',80,true),time:b.time,pic:b.pic,ingredients,steps,active:b.active,
-      ...info,coverUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu']),sourceUrl,
+      ...info,coverUrl,images,videoUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu']),sourceUrl,
       createdByRole:old?.createdByRole??(old?'chef':role),updatedByRole:role}
     if(!c.categories.includes(dish.category))c.categories.push(dish.category)
     if(!old&&c.ids.length)c.ids.unshift(dish.id)
@@ -149,7 +268,11 @@ export function change(s,role,path,b){
       if(custom?.avoid===undefined&&guest)selected.avoid=[...guest.avoid]
       return {...dish,...recipe(dish),qty,options:selected}
     })
-    s.orders.unshift({guest:guest&&{nickname:guest.nickname,diet:guest.diet,allergies:guest.allergies},id:s.orders.length+1,key,items,scheduled,scene,note:field(b.note,200,true),date:Date.now(),status:0})
+    const coupon=field(b.coupon??'',20,true)
+    check(!coupon||coupons.includes(coupon))
+    s.orders.unshift({coupon,guest:guest&&{nickname:guest.nickname,diet:guest.diet,allergies:guest.allergies},id:s.orders.length+1,key,items,scheduled,scene,note:field(b.note,200,true),date:Date.now(),status:0})
+  }else if(path==='/order/action'){
+    orderAction(s,role,b)
   }else if(path==='/phase'){
     const order=s.orders.find(o=>o.id===b.id)
     check(order,409)
@@ -174,7 +297,7 @@ export function change(s,role,path,b){
       s.kitchen={mode:choice(b.mode,modes),announcement:field(b.announcement,120,true),revision:b.revision+1}
     }else if(path==='/prep'){
       check(typeof b.ready==='boolean')
-      check(shopping(s.orders).some(i=>i.key===b.key),409)
+      check(listFor(s).some(i=>i.key===b.key),409)
       const prepared=new Set(s.prepared)
       if(b.ready)prepared.add(b.key)
       else prepared.delete(b.key)
@@ -189,20 +312,22 @@ export function change(s,role,path,b){
         if(!order.preparing)order.cookingAt=order.startedAt
         if(b.eta!=null)order.readyAt=order.startedAt+b.eta*60000
       }else{
-        check(!order.preparing,409)
+        check(!order.preparing&&!order.extra,409)
+        order.servedPhoto=photo(b.photo)
         order.finishedAt=Date.now()
       }
       order.status++
     }else throw 404
   }
-  if(path==='/order'||path==='/status'){
-    const keys=new Set(shopping(s.orders).map(i=>i.key))
+  if(path==='/order'||path==='/status'||path==='/order/action'){
+    const keys=new Set(listFor(s).map(i=>i.key))
     s.prepared=(s.prepared||[]).filter(k=>keys.has(k))
   }
   s.version++
 }
 
 export function visible(s,role,manage=false){
+  if(role==='chef'||manage)s.trash=s.menu.filter(d=>d.deletedAt).map(({name,id,revision,pic,coverUrl})=>({name,id,revision,pic,coverUrl}))
   s.menu=s.menu.filter(d=>!d.deletedAt)
   const c=catalog(s)
   const ranks=new Map(c.ids.map((id,i)=>[id,i]))
@@ -211,6 +336,10 @@ export function visible(s,role,manage=false){
   for(const d of s.menu){
     d.revision??=0
     d.soldOut=d.soldDay===s.day
+    d.heat??=heat[0]
+    const names=(d.ingredientsList||recipe(d).ingredientsList).map(i=>i.name)
+    const tokens=[d.name,...(d.tags||[]),...names]
+    d.keywords=[...tokens,...tokens.map(t=>pinyin(t,{pattern:'first',toneType:'none',separator:''}))].join(' ').toLowerCase()
   }
   s.profile=s.profiles?.[role]??{nickname:role==='chef'?'大厨':'宝贝',avatar:'',avoid:[],diet:'',allergies:'',revision:0}
   delete s.profiles
@@ -220,12 +349,13 @@ export function visible(s,role,manage=false){
   }
   s.kitchen??={mode:modes[0],announcement:'',revision:0}
   if(role==='chef'){
-    s.shopping=shopping(s.orders).map(i=>({...i,ready:s.prepared?.includes(i.key)??false}))
+    s.shopping=listFor(s).map(i=>({...i,ready:s.prepared?.includes(i.key)??false}))
   }
   delete s.prepared
+  delete s.purchases
   if(role==='guest'){
     if(!manage)s.menu=s.menu.filter(d=>d.active)
-    for(const d of [...(manage?[]:s.menu),...s.orders.flatMap(o=>o.items)]){
+    for(const d of [...(manage?[]:s.menu),...s.orders.flatMap(o=>o.extra?[...o.items,o.extra]:o.items)]){
       delete d.ingredients
       delete d.steps
       delete d.ingredientsList

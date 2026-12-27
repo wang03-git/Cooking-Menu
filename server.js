@@ -1,10 +1,13 @@
+import {suggest} from './pantry.js'
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
+import {proxyDishMedia} from './xhs.js'
 import {change,check,visible} from './kitchen.js'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID,randomBytes,timingSafeEqual,createHash} from 'node:crypto'
 import {mkdirSync,writeFileSync,existsSync,readFileSync,readdirSync} from 'node:fs'
+import {Readable} from 'node:stream'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
 
@@ -53,6 +56,32 @@ const server=createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':imageType(data),'X-Content-Type-Options':'nosniff'})
       return res.end(data)
     }
+    if((req.method==='GET'||req.method==='HEAD')&&path==='/media/proxy'){
+      check(role,401)
+      const u=new URL(req.url,'http://localhost')
+      const out=await proxyDishMedia(u.searchParams,{
+        method:req.method,
+        range:req.headers.range||'',
+        env,
+        getDish:id=>read().menu.find(d=>d.id===id),
+        saveDish:(dish,fresh)=>{
+          const s=read(),target=s.menu.find(d=>d.id===dish.id)
+          if(target){
+            target.images=fresh.images
+            target.videoUrl=fresh.video||''
+            s.version++
+            db.prepare('UPDATE kitchen SET body=?').run(JSON.stringify(s))
+          }
+        }
+      })
+      const hdrs={}
+      out.headers.forEach((v,k)=>{hdrs[k]=v})
+      res.writeHead(out.status,hdrs)
+      if(req.method==='HEAD'||!out.body)return res.end()
+      const stream=Readable.fromWeb(out.body)
+      req.on('close',()=>stream.destroy())
+      return stream.pipe(res)
+    }
     check(req.headers.origin==='http://'+req.headers.host||req.headers.origin==='https://'+req.headers.host,403)
     if(req.method==='POST'&&path==='/media/upload'){
       check(role,401)
@@ -91,14 +120,15 @@ const server=createServer(async(req,res)=>{
       check(role,401)
       if(path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link'))
       const s=read()
+      if(path==='/suggest')return send(await suggest(s.menu,b,env))
       const result=change(s,role,path,b)
       db.prepare('UPDATE kitchen SET body=?').run(JSON.stringify(s))
       if(result)return send(result)
     }
     send({ok:true})
   }catch(e){
-    if(e instanceof Error && !(e instanceof SyntaxError || e instanceof TypeError))console.error(e)
-    send({},typeof e==='number'?e:400)
+    if(e instanceof Error && !(e instanceof SyntaxError || e instanceof TypeError) && !e.status)console.error(e)
+    send({},typeof e==='number'?e:(typeof e?.status==='number'?e.status:400))
   }
 })
 server.listen(Number(env.PORT||3210),demo?'127.0.0.1':env.HOST||'127.0.0.1',()=>console.log('Kitty Kitchen',server.address()))
