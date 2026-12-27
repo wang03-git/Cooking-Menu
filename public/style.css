@@ -156,3 +156,25 @@ button:disabled{opacity:.6;cursor:default}
 .draft[data-done] .outcome{color:#456b30}
 #summary{position:sticky;bottom:0;background:white}
 #dish .danger{margin:8px auto}
+
+/* Account, menu organisation and order preferences */
+.avatar{border-radius:50%;width:36px;height:36px;object-fit:cover}
+.profile span{display:block;overflow:hidden;max-width:7em;text-overflow:ellipsis}
+.diet{background:#fff2cd;border-left:4px solid #eba952;border-radius:10px;padding:12px;margin:10px 0;color:#81421c;white-space:pre-line}
+em{display:inline-block;font-style:normal;font-size:13px;line-height:1.5;padding:3px 9px;border-radius:12px;background:#eaf4cf;color:#40622c;margin:0 4px 5px 0}
+.stock{margin-top:8px;font-size:13px;padding:8px;color:#825320;background:#fff2cd;width:100%}
+.rank,.sortRow{display:flex;align-items:center;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}
+.rank b,.sortRow b{flex:1;min-width:0}
+.rank meter{accent-color:#739b44;width:30%}
+.sortRow button{padding:6px;min-width:32px;min-height:40px;font-size:19px;background:#f3f8dd}
+.sortRow .grip{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.sortRow.moving{background:#fff4bc}
+.sortRow input[name],#groups .sortRow input{min-width:0;flex:1;margin:0}
+.sortRow small{white-space:nowrap}
+#account button,#groups+button,#estimate button{margin-top:12px}
+@media(max-width:760px){
+  .profile span{max-width:4em}
+  .profile .avatar{width:30px;height:30px}
+  .tools{gap:6px}
+  .tools button{font-size:13px;padding:9px}
+}

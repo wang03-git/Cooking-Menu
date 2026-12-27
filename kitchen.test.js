@@ -117,6 +117,34 @@ async function exercise(url,guest,chef){
     assert.equal((await fetch(photo)).status,401)
     assert.deepEqual(Buffer.from(await (await fetch(photo,{headers:{cookie:c}})).arrayBuffer()),body)
   }
+  const profile={nickname:'测试',avoid:['少盐'],diet:'素食',allergies:'芝麻',revision:0}
+  await post('profile',profile,g)
+  await post('profile',profile,g,409)
+  assert.equal((await read(g)).profile.nickname,'测试')
+  assert.equal((await read(c)).profile.allergies,'')
+  const admin=await manage(),ids=admin.menu.map(d=>d.id).reverse()
+  const groups=admin.catalog.categories.map(from=>({from,name:from}))
+  groups.push({name:'备用'})
+  const layout={categories:groups,ids,revision:admin.catalog.revision}
+  await post('catalog',layout,c)
+  await post('catalog',layout,g,409)
+  assert.deepEqual((await manage()).menu.map(d=>d.id),ids)
+  assert.equal((await read(c)).catalog.categories.at(-1),'备用')
+  const dish=(await read(g)).menu[0]
+  const stock={id:dish.id,revision:dish.revision,soldOut:true}
+  await post('dish/stock',stock,c)
+  const request={items:[{id:dish.id,qty:1}],key:'new',note:''}
+  await post('order',request,g,410)
+  await post('dish/stock',{...stock,revision:dish.revision+1,soldOut:false},g)
+  await post('order',request,g)
+  const latest=(await read(c)).orders[0]
+  assert.equal(latest.guest.allergies,'芝麻')
+  await post('status',{id:latest.id,status:1,preparing:true,eta:20},c)
+  assert.equal((await read(g)).orders[0].preparing,true)
+  await post('phase',{id:latest.id,phase:'cooking'},c)
+  await post('status',{id:latest.id,status:2},c)
+  await post('phase',{id:latest.id,phase:'received'},g)
+  assert.ok((await read(c)).orders[0].receivedAt)
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }
