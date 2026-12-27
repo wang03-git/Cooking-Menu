@@ -1,5 +1,5 @@
 import {studio,updateStudio,present} from './studio.js'
-import {difficulty} from './public/quantities.js'
+import {difficulty,presets} from './public/quantities.js'
 import {pinyin} from 'pinyin-pro'
 import {coupons,ratings,wishStates,heat,due} from './public/options.js'
 import {maxPhotos} from './public/import-limits.js'
@@ -31,7 +31,13 @@ function field(v,max=100,optional=false){
 // Kuala Lumpur and China both use UTC+8, without seasonal clock changes.
 export const kitchenDay=(now=Date.now())=>Math.floor((now+8*3600000)/86400000)
 function catalog(s){
-  return s.catalog??={categories:[...new Set(s.menu.filter(d=>!d.deletedAt).map(d=>d.category))],ids:[],revision:0}
+  if(!s.catalog){
+    const live=s.menu.filter(d=>!d.deletedAt)
+    const tree=live.length?Object.entries(presets).map(([name,children])=>({name,children:[...children]})):[]
+    s.catalog={categories:tree.map(t=>t.name),tree,ids:[],revision:0}
+    for(const d of live)register(s.catalog,d)
+  }
+  return s.catalog
 }
 function categoryName(value){
   const name=field(value,10)
@@ -84,9 +90,20 @@ function updateCatalog(s,b,role){
     return {name:names[index],children:next}
   })
   check(live.every(d=>!d.subCategory||renames.get(d.category).has(d.subCategory)),412)
+  // Validate the whole selection before moving any dish. Legacy recipes may lack amounts.
+  const moves=new Map()
+  check(Array.isArray(b.moves??[]))
+  for(const move of b.moves??[]){
+    const dish=live.find(d=>d.id===move.id)
+    check(dish&&(dish.revision??0)===move.revision,409)
+    const target=tree.find(node=>node.name===move.category)
+    check(!moves.has(move.id)&&target&&(move.subCategory===''||target.children.includes(move.subCategory)))
+    moves.set(move.id,move)
+  }
   for(const d of live){
-    const category=changes.get(d.category)
-    const subCategory=d.subCategory?renames.get(d.category).get(d.subCategory):''
+    const move=moves.get(d.id)
+    const category=move?move.category:changes.get(d.category)
+    const subCategory=move?move.subCategory:(d.subCategory?renames.get(d.category).get(d.subCategory):'')
     if(category!==d.category||subCategory!==(d.subCategory||''))Object.assign(d,{category,subCategory,updatedByRole:role,revision:(d.revision??0)+1})
   }
   s.catalog={categories:names,tree,ids:b.ids,revision:c.revision+1}
