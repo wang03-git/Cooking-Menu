@@ -80,3 +80,19 @@ test('all ten photos reach recognition in order, including the last cover candid
   assert.equal(result.drafts[0].coverIndex,9)
   await assert.rejects(parseDrafts({}, {...data,images:[...images,images[0]]},false),e=>e===400)
 })
+
+import {cropRect} from './public/photo.js'
+test('one collage yields distinct dish crops and invalid references use presets',async t=>{
+  const rows=[
+    {name:'汤',cover:1,coverBox:[0,0,500,1000]},
+    {name:'粥',cover:1,coverBox:[500,0,1000,1000]},
+    {name:'无图',cover:2,coverBox:[0,0,500,1000]},
+    {name:'全图',cover:1,coverBox:[0,0,1000,1000]},
+    {name:'越界',cover:1,coverBox:[-1,0,1000,1100]}
+  ]
+  t.mock.method(globalThis,'fetch',async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify(rows)}]}}]}))
+  const {drafts}=await parseDrafts({GEMINI_API_KEY:'mock'},{text:'',ai:true,images:['/9j/']},false)
+  assert.deepEqual(drafts.map(d=>d.coverIndex),[0,0,-1,0,0])
+  assert.deepEqual(drafts.map(d=>cropRect(d.coverBox,600,1000)),[[0,0,600,500],[0,500,600,500],null,null,null])
+  assert.equal(cropRect([0,0,10,10],600,1000),null)
+})
