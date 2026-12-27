@@ -244,6 +244,15 @@ export function change(s,role,path,b){
     s.version++
     return
   }
+  if(path==='/dish/availability'){
+    const dish=find(b.id)
+    check(dish&&(dish.revision??0)===b.revision,409)
+    check(typeof b.active==='boolean'&&b.active!==dish.active)
+    check(!b.active||recipe(dish).recipeStatus==='complete',422)
+    Object.assign(dish,{active:b.active,revision:b.revision+1,updatedByRole:role})
+    s.version++
+    return {ok:true,id:dish.id}
+  }
   if(path==='/dish/stock'){
     const dish=find(b.id)
     check(dish?.active&&(dish.revision??0)===b.revision,409)
