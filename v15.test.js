@@ -40,7 +40,13 @@ test('extra dish snapshot, nudge throttle, feedback and photo',t=>{
   assert.equal(s.orders[0].coupon,coupons[0])
   const photo='/media/'+crypto.randomUUID()
   change(s,'chef','/status',{id:1,status:2,photo})
+  assert.equal(view(s).orders[0].phase,'ready')
+  fails(409,()=>act('review','guest',{rating:ratings[0]}))
+  change(s,'guest','/phase',{id:1,phase:'received'})
+  assert.equal(view(s,'chef').orders[0].phase,'completed')
+  fails(403,()=>act('review','chef',{rating:ratings[0]}))
   act('review','guest',{rating:ratings[0]})
+  assert.equal(view(s,'chef').orders[0].phase,'reviewed')
   assert.equal(view(s).orders[0].servedPhoto,photo)
   fails(409,()=>act('review','guest',{comment:'again'}))
 })
@@ -96,4 +102,17 @@ test('Web Push and Bark use separate credentials and only approved endpoints',as
   await pushSettings(storage,'chef',{action:'bark',key:'example-device',sound:'bell'})
   await notify(storage,pushEvent('/order',{}, {orders:[{id:1}]}))
   assert.deepEqual(calls.sort(),['https://api.day.app/push',endpoint])
+})
+
+test('legacy feedback remains final without inventing a receipt time',()=>{
+  const s=fresh()
+  s.orders.push({id:1,status:2,items:[],review:{comment:'喜欢'}})
+  for(const role of ['chef','guest']){
+    const o=view(s,role).orders[0]
+    assert.equal(o.phase,'reviewed')
+    assert.equal(o.receivedAt,undefined)
+    assert.equal(o.review.comment,'喜欢')
+  }
+  fails(409,()=>change(s,'guest','/phase',{id:1,phase:'received'}))
+  fails(409,()=>change(s,'guest','/order/action',{id:1,action:'review',comment:'重写'}))
 })

@@ -119,6 +119,12 @@ function photo(url){
   check(!value||mediaPath.test(value))
   return value
 }
+// Keep status 2 for cooking statistics. Older reviews can predate receipt tracking.
+function orderPhase(o){
+  if(o.status===1)return o.preparing?'preparing':'cooking'
+  if(o.status===2)return o.review?'reviewed':o.receivedAt!=null?'completed':'ready'
+  return ({0:'pending',3:'cancelled',4:'rejected'})[o.status]
+}
 function orderAction(s,role,b){
   const o=s.orders.find(row=>row.id===b.id)
   check(o,409)
@@ -160,7 +166,7 @@ function orderAction(s,role,b){
       break
     }
     case 'review':{
-      check(o.status===2&&!o.review,409)
+      check(orderPhase(o)==='completed',409)
       const comment=field(b.comment??'',100,true)
       check((b.rating||comment)&&(!b.rating||ratings.includes(b.rating)))
       o.review={rating:b.rating||'',comment}
@@ -336,7 +342,7 @@ export function change(s,role,path,b){
     check(order,409)
     if(b.phase==='received'){
       check(role==='guest',403)
-      check(order.status===2&&!order.receivedAt,409)
+      check(orderPhase(order)==='ready',409)
       order.receivedAt=Date.now()
     }else{
       check(role==='chef',403)
@@ -390,6 +396,7 @@ export function visible(s,role,manage=false){
   const c=catalog(s)
   c.tree=dictionary(s)
   present(s,role)
+  for(const order of s.orders)order.phase=orderPhase(order)
   const ranks=new Map(c.ids.map((id,i)=>[id,i]))
   if(ranks.size)s.menu.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity))
   s.day=kitchenDay()
