@@ -145,6 +145,10 @@ async function exercise(url,guest,chef){
   await post('status',{id:latest.id,status:2},c)
   await post('phase',{id:latest.id,phase:'received'},g)
   assert.ok((await read(c)).orders[0].receivedAt)
+  const large=Buffer.alloc(1040000)
+  large.set([255,216,255])
+  await post('dish/parse-image',{images:Array(10).fill(large.toString('base64')),text:'',ai:false},g)
+  await post('dish/parse-image',{images:Array(11).fill('/9j/'),text:''},g,400)
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }

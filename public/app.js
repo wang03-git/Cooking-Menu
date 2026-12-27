@@ -1,3 +1,4 @@
+import {maxPhotos} from './import-limits.js'
 import {readShare,noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
 import {insights,ring,soundChoice} from './insights.js'
 import {recipe,similar} from './recipe.js'
@@ -379,8 +380,12 @@ async function saveDish(form){
   finally{busy=false}
 }
 let drafts=[],photos=[]
+function clearPhotos(){
+  for(const photo of photos)if(photo.preview)URL.revokeObjectURL(photo.preview)
+  photos=[]
+}
 modal.addEventListener('close',()=>{
-  if(!modal.open){awaitingNote=false;forgetNote();photos=[];drafts=[];editing=null;document.body.append($('#toast'));modal.replaceChildren()}
+  if(!modal.open){awaitingNote=false;forgetNote();clearPhotos();drafts=[];editing=null;document.body.append($('#toast'));modal.replaceChildren()}
 })
 let awaitingNote=false
 function importer(link,source='',ai=false,fallback={}){
@@ -403,7 +408,7 @@ function importer(link,source='',ai=false,fallback={}){
     <div id="noteContent" ${link?'hidden':''}>
       <div class="tools">${button('pasteNote','粘贴正文','pill')}${button('chooseNote','选择截图','pill')}</div>
       <label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="5" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……">${esc(fallback.text)}</textarea></label>
-      <label>相册或截图（最多 5 张）<input type="file" multiple accept="image/*" name="gallery"></label>
+      <label>相册或截图（最多 ${maxPhotos} 张）<input type="file" multiple accept="image/*" name="gallery"></label>
       <label>拍一张<input type="file" accept="image/*" capture="environment" name="camera"></label>
     </div>
     ${state.ai?'<label><input type="checkbox" name="ai"> 使用 Gemini 识别，所选图文将发给 Google，免费服务可能用于改进产品。</label>':'<p>Gemini 尚未连接，可按正文分栏或手动补录图片内容。</p>'}
@@ -491,13 +496,16 @@ async function parseForm(form,retry=false){
     if(retry&&!noteUrl(b.link))throw Error('请先填写小红书链接')
     if(!link&&!files.length&&!b.text.trim()&&noteUrl(b.link))throw Error('请粘贴正文或选择截图。若只想读取链接，请点「仅重试公开链接」。')
     if(!link&&files.length&&!b.ai&&!b.text.trim()&&state.ai)throw Error('识别截图请先勾选「使用 Gemini 识别」，也可以直接填写正文。')
-    if(files.length>5||(!link&&!files.length&&!b.text.trim()))throw Error('请提供正文或 1–5 张图片')
+    if(files.length>maxPhotos)throw Error(`相册、截图和拍照合计最多 ${maxPhotos} 张，请减少后重试`)
+    if(!link&&!files.length&&!b.text.trim())throw Error(`请提供正文或 1–${maxPhotos} 张图片`)
     msg.textContent='正在整理菜谱…'
-    photos=[]
+    clearPhotos()
     for(const file of files){
+      msg.textContent=`正在处理第 ${photos.length+1} / ${files.length} 张图片…`
       const blob=await compress(file)
       photos.push({blob,data:await encode(blob)})
     }
+    msg.textContent='正在整理菜谱…'
     const r=await fetch(link?'/dish/parse-link':'/dish/parse-image',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({text:link?'':b.text||'',link:b.link,images:photos.map(p=>p.data),ai:!!b.ai})})
     if(!r.ok)throw Error(r.status===413?'请分批导入，每批最多 12 道。':'请检查小红书链接和图片格式，或稍后再试')
@@ -517,6 +525,7 @@ async function parseForm(form,retry=false){
       return
     }
     forgetNote()
+    for(const photo of photos){photo.preview=URL.createObjectURL(photo.blob);delete photo.data}
     drafts=result.drafts
     review(result.warning)
   }catch(e){msg.textContent=e.message}
@@ -534,7 +543,7 @@ function review(warning){
     ${drafts.map((d,i)=>`<form class="draft" data-index="${i}">
       <footer><label><input name="include" type="checkbox" checked> 第 ${i+1} 道</label>${button('discard','移除','danger')}</footer>
       <div class="duplicate"></div>${fields({...d,active:!d.missing.length})}
-      <div class="original">${photos.map((photo,n)=>`<label>${state.media?`<input type="radio" name="pic" value="file:${n}" ${n===d.coverIndex?'checked':''}>`:''}<img alt="图片 ${n+1}" src="data:${photo.blob.type};base64,${photo.data}"></label>`).join('')}</div>
+      <div class="original">${photos.map((photo,n)=>`<label>${state.media?`<input type="radio" name="pic" value="file:${n}" ${n===d.coverIndex?'checked':''}>`:''}<img alt="图片 ${n+1}" src="${photo.preview}" loading="lazy"></label>`).join('')}</div>
       <b class="outcome"></b></form>`).join('')}
     <p id="summary" role="status"></p>${button('saveAll','保存选中菜品','primary')}`)
   for(const form of document.querySelectorAll('.draft')){duplicate(form);validate(form)}

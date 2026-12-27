@@ -1,3 +1,4 @@
+import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {change,check,visible} from './kitchen.js'
 import {createServer} from 'node:http'
@@ -24,7 +25,7 @@ const types={shortcut:'application/octet-stream',html:'text/html',js:'text/javas
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
   function send(data,status=200){
     res.writeHead(status,{'Content-Type':'application/json'})
     res.end(JSON.stringify(data))
@@ -68,7 +69,7 @@ const server=createServer(async(req,res)=>{
     if(path.startsWith('/dish'))check(role,401)
     let body=''
     req.setEncoding('utf8')
-    for await(const chunk of req){body+=chunk;check(body.length<=(path.startsWith('/dish/parse-')?7200000:path==='/dish/batch'?400000:64000),413)}
+    for await(const chunk of req){body+=chunk;check(body.length<=(path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)}
     const b=JSON.parse(body)
     if(path==='/login'){
       if(!demo)b.role=accountRole(b.username,env)

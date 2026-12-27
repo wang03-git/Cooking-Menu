@@ -1,3 +1,4 @@
+import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
@@ -73,7 +74,7 @@ export class Kitchen extends DurableObject {
       let b
       if(req.method==='POST'&&path!=='/media/upload'){
         check(req.headers.get('Content-Type')==='application/json',403)
-        check(Number(req.headers.get('Content-Length')??Infinity)<=(path.startsWith('/dish/parse-')?7200000:path==='/dish/batch'?400000:64000),413)
+        check(Number(req.headers.get('Content-Length')??Infinity)<=(path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)
         b=await req.json()
         check(b&&typeof b==='object')
         if(path==='/login')return await this.login(b)
