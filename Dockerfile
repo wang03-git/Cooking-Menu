@@ -2,7 +2,7 @@ FROM node:24-alpine
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
-COPY pantry.js imports.js xhs.js accounts.js package.json menu.js kitchen.js prep.js server.js ./
+COPY studio.js pantry.js imports.js xhs.js accounts.js package.json menu.js kitchen.js prep.js server.js ./
 COPY public ./public
 RUN mkdir /data && chown node:node /data
 USER node

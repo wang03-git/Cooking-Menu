@@ -1,3 +1,4 @@
+import {privateData} from './studio.js'
 import {suggest} from './pantry.js'
 import {notify,pushEvent,pushSettings,clean} from './cloud.js'
 import {maxImportBytes} from './public/import-limits.js'
@@ -6,9 +7,9 @@ import {proxyDishMedia} from './xhs.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
-import {change, check, visible, kitchenDay} from './kitchen.js'
+import {dictionary,change, check, visible, kitchenDay} from './kitchen.js'
 
-const paths=new Set(['/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/materials','/backup','/inventory','/material','/festival','/journal','/week','/dish/parse-video','/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -98,6 +99,7 @@ export class Kitchen extends DurableObject {
           return respond({ok:true},200,cookie('',0))
         }
       }
+      if(req.method==='GET'&&['/materials','/backup'].includes(path)){check(role==='chef',role?403:401);return respond(privateData(this.read(this.meta()),role,path))}
       if(req.method==='GET'&&path==='/state'){
         if(!role)return respond({role:null})
         const meta=this.meta()
@@ -144,7 +146,7 @@ export class Kitchen extends DurableObject {
         await this.env.MEDIA.put(key,bytes,{httpMetadata:{contentType:imageType(bytes)}})
         return respond({coverUrl:'/media/'+key})
       }
-      if(path.startsWith('/dish/parse-'))return respond(await parseDrafts(this.env,b,path==='/dish/parse-link'))
+      if(path.startsWith('/dish/parse-'))return respond(await parseDrafts(this.env,b,path==='/dish/parse-link',dictionary(this.read(this.meta())),path==='/dish/parse-video'))
       if(path==='/notify')return respond(await pushSettings(this.ctx.storage,role,b))
       if(path==='/cleanup'){
         check(role==='chef',403)
@@ -176,7 +178,7 @@ export class Kitchen extends DurableObject {
         }
         if(path==='/order')this.put('order',s.orders[0])
         if(path==='/status'||path==='/phase')this.put('order',s.orders.find(o=>o.id===b.id))
-        this.put('meta',{id:1,version:s.version,wishes:s.wishes,purchases:s.purchases,profiles:s.profiles,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
+        this.put('meta',{id:1,version:s.version,studio:s.studio,wishes:s.wishes,purchases:s.purchases,profiles:s.profiles,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
       })
       if(event)this.ctx.waitUntil(notify(this.ctx.storage,event).catch(()=>false))
       return respond(result??{ok:true})
