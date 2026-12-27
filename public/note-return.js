@@ -21,7 +21,8 @@ export function rememberNote(role,link,text,ai){
   if(!url)return
   try{
     window.sessionStorage.setItem(slot,JSON.stringify({role,url,text,ai,until:Date.now()+1800000}))
-  }catch{} // The form can still stay open when storage is unavailable.
+    return true
+  }catch{return false} // The form can still stay open when storage is unavailable.
 }
 export function pendingNote(role){
   try{
