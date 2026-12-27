@@ -35,7 +35,8 @@ const pic=d=>`<img loading="lazy" class="${d.coverUrl||d.images?.[0]?'real':''}"
 const kitty='<img class="kitty" src="/kitty.webp" alt="Hello Kitty">'
 const signature='<div class="signature">Made with love by WTW for CYM ♡</div>'
 const logo=`<strong><img class="brand" src="/192.png" alt="">瑶瑶小厨</strong>`
-const statuses=['待接单','制作中','已做好','已取消','已拒单']
+const phases={pending:'待接单',preparing:'备菜中',cooking:'制作中',ready:'已做好 · 待收餐',
+  completed:'已完成',reviewed:'已完成 · 已评价',cancelled:'已取消',rejected:'已拒单'}
 let state={},chef=false,page='menu',cat='全部',cart={},note='',timer,busy=false,editing,key,seq=0
 function tell(msg){
   ;(modal.open?modal:document.body).append($("#toast"))
@@ -289,7 +290,7 @@ function orderExtras(o){
       else if(!o.preparing&&state.media)actions+=btn('serve','拍照出餐')
     }
   }
-  if(o.status===2&&!chef)actions=btn('again','再来一单')+(!o.review?btn('review','评价'): '')
+  if(o.status===2&&!chef)actions=btn('again','再来一单')+(o.phase==='completed'?btn('review','评价'): '')
   return `${o.coupon?'<em>'+esc(o.coupon)+'</em>':''}
     ${o.reason?'<p>拒单原因 · '+esc(o.reason)+'</p>':''}
     ${o.nudgedAt&&o.status===1?'<p class="warn">已催单 · '+new Date(o.nudgedAt).toLocaleTimeString()+'</p>':''}
@@ -435,14 +436,15 @@ async function cleanup(){
 const fail=e=>tell(e.message||'操作失败')
 
 function order(o){
-  return `<section><footer><b>订单 #${o.id} · ${new Date(o.date).toLocaleString('zh-CN')}</b><mark>${o.receivedAt?'已收餐':o.preparing?'备菜中':statuses[o.status]}</mark></footer>
+  return `<section><footer><b>订单 #${o.id} · ${new Date(o.date).toLocaleString('zh-CN')}</b><mark>${phases[o.phase]}</mark></footer>
     ${o.guest?'<p>'+esc(o.guest.nickname)+' 的订单</p>'+dietNote(o.guest):''}
     ${o.status===1&&o.readyAt?'<p>预计出餐 · '+new Date(o.readyAt).toLocaleString('zh-CN',{dateStyle:'short',timeStyle:'short'})+'</p>':''}
     ${o.scene?'<p class="reservation">'+esc(o.scene)+' · '+(o.scheduled?'预约 '+new Date(o.scheduled).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'}):'尽快做好')+'</p>':''}
     ${o.items.map((d,i)=>`<div class="line">${pic(d)}<b>${esc(d.name)} × ${d.qty}${d.options?'<small class="taste">'+esc(preference(d.options))+'</small>':''}</b>${chef?button('recipe:'+o.id+':'+i,'制作教程','pill'):''}</div>`).join('')}
+    ${o.receivedAt!=null?'<small>已收餐 · '+new Date(o.receivedAt).toLocaleString('zh-CN')+'</small>':''}
     ${orderExtras(o)}
     ${o.note?'<p>留言 · '+esc(o.note)+'</p>':''}
-    ${!chef&&o.status===2&&!o.receivedAt?button('received:'+o.id,'确认收餐','primary'):''}
+    ${!chef&&o.phase==='ready'?button('received:'+o.id,'确认收餐','primary'):''}
     ${chef&&o.status===0?button('estimate:'+o.id,'先备菜或填写预计时间','pill'):''}
     ${chef&&o.preparing?button('cook:'+o.id,'开始制作','primary'):chef&&o.status<2&&!o.extra?button('status:'+o.id+':'+(o.status+1),o.status?'做好啦':'接单并开始制作','primary'):''}</section>`
 }
