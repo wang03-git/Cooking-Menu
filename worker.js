@@ -1,11 +1,12 @@
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
+import {proxyDishMedia} from './xhs.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {change, check, visible, kitchenDay} from './kitchen.js'
 
-const paths=new Set(['/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -96,6 +97,30 @@ export class Kitchen extends DurableObject {
         check(file,404)
         return new Response(file.body,{headers:{'Content-Type':file.httpMetadata.contentType,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}})
       }
+      if((req.method==='GET'||req.method==='HEAD')&&path==='/media/proxy'){
+        check(role,401)
+        return await proxyDishMedia(url.searchParams,{
+          method:req.method,
+          range:req.headers.get('Range')||'',
+          env:this.env,
+          getDish:id=>{
+            const row=this.sql.exec("SELECT body FROM records WHERE kind='dish' AND id=?",id).toArray()[0]
+            return row&&JSON.parse(row.body)
+          },
+          saveDish:(dish,fresh)=>{
+            this.ctx.storage.transactionSync(()=>{
+              const row=this.sql.exec("SELECT body FROM records WHERE kind='dish' AND id=?",dish.id).toArray()[0]
+              if(!row)return
+              const target=JSON.parse(row.body)
+              target.images=fresh.images
+              target.videoUrl=fresh.video||''
+              this.put('dish',target)
+              const meta=this.meta()
+              this.put('meta',{id:1,version:meta.version+1,profiles:meta.profiles,favorites:meta.favorites,kitchen:meta.kitchen,prepared:meta.prepared})
+            })
+          }
+        })
+      }
       check(req.method==='POST',405)
       check(role,401)
       if(path==='/media/upload'){
@@ -122,6 +147,7 @@ export class Kitchen extends DurableObject {
       return respond(result??{ok:true})
     }catch(e){
       if(typeof e==='number')return respond({},e)
+      if(typeof e?.status==='number')return respond({},e.status)
       if(e instanceof SyntaxError||e instanceof TypeError)return respond({},400)
       console.error(e.message)
       return respond({},500)

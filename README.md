@@ -6,6 +6,13 @@
 
 每次完成改动时，同步更新使用说明和本节。最新记录排在最前。
 
+### 2026-12-27 · 直接读取小红书链接中的图片与视频
+
+- 升级小红书链接解析器（`xhs.js`）：支持解析 `window.__INITIAL_STATE__`、实况图及 `<meta og:*>`，直接读取笔记中的多张高清图片（最多 10 张，支持 `http://` 与 PNG）和视频流（`h264`/`h265`/`av1`、`originVideoKey`、`og:video`），即使未开启 Gemini 或未配置 R2 也能预览与保存。
+- 新增同源媒体代理 `/media/proxy`（`server.js` 与 `worker.js`）：携带规范请求头绕过防盗链与严格 CSP 限制，支持 iOS Safari `<video>` 分段播放（HTTP `206 Partial Content` `Range`）以及过期链接自动回源刷新。
+- 菜品卡片、详情图集与视频播放器对双方可见（制作教程与原文链接仍按角色控制），支持配置可选环境变量 `XHS_COOKIE` 或在导入弹窗临时填入 Cookie 应对风控。
+- 20 项自动化测试通过，覆盖 `__INITIAL_STATE__` 解析、无 Gemini 链接图文/视频提取、`Range` 206 分段代理、过期链接自动刷新及服务端权限校验。
+
 ### 2026-12-27 · 按菜品匹配实图封面
 
 - 图片识别后，每道菜默认选中对应成品照。识别到截图内的照片区域时单独裁剪，同一张拼图里的多道菜可分别保存封面。
@@ -107,7 +114,7 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 
 ## 测试
 
-执行 `node --test share.test.js note-return.test.js features.test.js kitchen.test.js imports.test.js sync/worker.test.js`，使用临时数据库验证双角色权限、收藏、下单去重、下架、菜谱快照和订单进度。
+执行 `node --test share.test.js note-return.test.js features.test.js kitchen.test.js imports.test.js xhs.test.js sync/worker.test.js`，使用临时数据库验证双角色权限、收藏、下单去重、下架、菜谱快照、订单进度及小红书图文/视频解析与媒体代理。
 
 ## Cloudflare 免费套餐与 iPhone 安装
 

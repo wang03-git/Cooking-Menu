@@ -1,32 +1,30 @@
 import {maxPhotos,maxEncodedPhoto} from './public/import-limits.js'
 import {recipe} from './public/recipe.js'
+import {safeLink,normalizeMediaUrl,resolveXhsNote} from './xhs.js'
+export {safeLink}
 export const mediaPath=/^\/media\/[a-f0-9-]{36}$/
-export function safeLink(value,images=false){
-  try{
-    const u=new URL(value)
-    const domains=images?['xhscdn.com']:['xiaohongshu.com','xhslink.com']
-    return u.protocol==='https:'&&!u.port&&!u.username&&!u.password&&(domains.some(d=>u.hostname===d||u.hostname.endsWith('.'+d))||(!images&&['www.rednote.com','rednote.com'].includes(u.hostname)))
-  }catch{return false}
-}
+const IMAGE_UA='Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 export function imageType(bytes){
   const start=String.fromCharCode(...bytes.slice(0,12))
   if(start.startsWith('RIFF')&&start.endsWith('WEBP'))return 'image/webp'
   if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)return 'image/jpeg'
+  if(bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)return 'image/png'
   throw 415
 }
 async function download(link,images=false){
-  const signal=AbortSignal.timeout(6000)
+  const signal=AbortSignal.timeout(8000)
   for(let i=0;i<6;i++){
     if(!safeLink(link,images))throw 400
     if(!images&&/^\/(?:website-login|login|captcha)(?:\/|$)/i.test(new URL(link).pathname))throw 403
-    const response=await fetch(link,{redirect:'manual',signal})
+    const headers=images?{'User-Agent':IMAGE_UA,Referer:'https://www.xiaohongshu.com/'}:undefined
+    const response=await fetch(link,{headers,redirect:'manual',signal})
     if(response.status>=300&&response.status<400&&response.headers.has('location')){
       await response.body?.cancel()
       link=new URL(response.headers.get('location'),link).href
       continue
     }
     if(!response.ok)throw response.status
-    const reader=response.body.getReader(),out=new Uint8Array(1500000)
+    const reader=response.body.getReader(),out=new Uint8Array(4000000)
     let offset=0
     for(;;){
       const {done,value}=await reader.read()
@@ -36,20 +34,6 @@ async function download(link,images=false){
     }
   }
   throw 502
-}
-async function note(link){
-  const html=new TextDecoder().decode(await download(link))
-  const lines=[],images=[]
-  for(const [tag] of html.matchAll(/<meta\s[^>]{1,16000}>/gi)){
-    const key=tag.match(/(?:name|property)=["']([^"']+)["']/i)?.[1]
-    const value=tag.match(/content=(["'])(.*?)\1/is)?.[2].replaceAll('&amp;','&').replaceAll('&#10;','\n')
-    if(!value)continue
-    if(key==='og:image'&&safeLink(value,true))images.push(value)
-    if(['og:title','og:description','description'].includes(key))lines.push(value)
-  }
-  if(/登录后查看|访问受限|笔记已删除|安全验证|account exception|sign in to view/i.test(lines.join(' ')))throw 403
-  if(!lines.length)throw 502
-  return {text:[...new Set(lines)].join('\n').slice(0,12000),images:[...new Set(images)].slice(0,4)}
 }
 function inline(bytes){
   let data=''
@@ -76,8 +60,9 @@ function localRows(text){
     const row={}
     let key='name'
     for(const line of block.trim().split('\n')){
-      const m=line.match(/^\s*(菜名|分类|简介|耗时|用时|食材|配料|步骤|做法)\s*[：:]\s*(.*)$/)
-      if(m)key=({菜名:'name',分类:'category',简介:'desc',耗时:'time',用时:'time',食材:'ingredients',配料:'ingredients',步骤:'steps',做法:'steps'})[m[1]]
+      const m=line.match(/^\s*(菜名|分类|简介|耗时|用时|食材|配料|用料|主料|辅料|步骤|做法|制作步骤|教程)\s*[：:]\s*(.*)$/)
+      if(m)key=({菜名:'name',分类:'category',简介:'desc',耗时:'time',用时:'time',食材:'ingredients',配料:'ingredients',用料:'ingredients',主料:'ingredients',辅料:'ingredients',步骤:'steps',做法:'steps',制作步骤:'steps',教程:'steps'})[m[1]]
+      else if(/^\s*(?:\d+[.、)）]|[①②③④⑤⑥⑦⑧⑨⑩]|第[一二三四五六七八九十\d]+步)/.test(line))key='steps'
       else if(key==='name'&&row.name)key='desc'
       row[key]=[row[key],m?m[2]:line].filter(Boolean).join('\n')
     }
@@ -106,11 +91,12 @@ export async function parseDrafts(env,b,linkMode){
     return {inlineData:{mimeType,data}}
   })
   const remoteBytes=new Map()
-  let warning='',rows,remote=[]
+  let warning='',rows,remote=[],remoteVideo=''
   if(linkMode){
     try{
-      const result=await note(link)
-      text=result.text;remote=result.images
+      const xhsEnv=b.cookie?{...env,XHS_COOKIE:String(b.cookie)}:env
+      const result=await resolveXhsNote(link,xhsEnv)
+      text=result.text;remote=result.images;remoteVideo=result.video||''
     }catch(status){
       const body=shareBody(b.link)
       const reason=status===403||status===401?'小红书要求登录或验证，未返回公开菜谱。':status===404?'这篇笔记已失效或不可见。':'暂时读不到这篇笔记。'
@@ -122,15 +108,19 @@ export async function parseDrafts(env,b,linkMode){
       warning=reason+'已改用你粘贴的内容。'
     }
   }
-  if(!text&&!images.length)throw 400
+  if(!text&&!images.length&&!remote.length&&!remoteVideo)throw 400
   if(env.GEMINI_API_KEY&&b.ai===true){
-    const files=await Promise.allSettled(remote.slice(0,maxPhotos-images.length).map(url=>download(url,true)))
+    const files=await Promise.allSettled(remote.slice(0,maxPhotos-images.length).map(url=>download(normalizeMediaUrl(url),true)))
     for(const f of files)if(f.status==='fulfilled'){
       try{images.push(inline(f.value));remoteBytes.set(images.length-1,f.value)}catch{}
     }
     try{rows=await recognize(env,text,images)}
     catch{warning+='识别暂时不可用，已切换为正文分栏，请手动核对。'}
-  }else warning+='已按正文分栏，图片内容未识别。'
+  }else if(remote.length||remoteVideo){
+    warning+='已读取链接中的图片或视频，按正文分栏（未启用 AI 图片文字识别）。'
+  }else{
+    warning+='已按正文分栏，图片内容未识别。'
+  }
   rows??=localRows(text)
   if(!rows.length)rows=[{}]
   if(rows.length>12)throw 413
@@ -151,6 +141,7 @@ export async function parseDrafts(env,b,linkMode){
     }
     const draft={name:str('name'),desc:str('desc'),time:parseInt(row.time)||'',category:str('category')||'家常菜',
       ingredients:str('ingredients'),steps:str('steps'),pic:0,coverUrl:covers[index]||'',coverIndex:index,coverBox,
+      images:remote,videoUrl:remoteVideo,
       sourceUrl:link,sourceType:link?'xiaohongshu':images.length?'image':'manual'}
     drafts.push({...draft,...recipe(draft)})
   }

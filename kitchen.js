@@ -1,5 +1,7 @@
+import {maxPhotos} from './public/import-limits.js'
 import {recipe} from './public/recipe.js'
 import {safeLink,mediaPath} from './imports.js'
+import {normalizeMediaUrl} from './xhs.js'
 import {modes,scenes,spice,portions,avoid} from './public/options.js'
 import {shopping} from './prep.js'
 
@@ -115,11 +117,20 @@ export function change(s,role,path,b){
     const coverUrl=field(b.coverUrl??'',64,true),sourceUrl=field(b.sourceUrl??'',2048,true)
     check(!coverUrl||mediaPath.test(coverUrl))
     check(!sourceUrl||safeLink(sourceUrl))
+    check(b.images==null||(Array.isArray(b.images)&&b.images.length<=maxPhotos))
+    const images=(b.images??[]).map(u=>{
+      const s=normalizeMediaUrl(field(u,2048,true))
+      if(!s)return ''
+      check(mediaPath.test(s)||safeLink(s,true))
+      return s
+    }).filter(Boolean)
+    const videoUrl=b.videoUrl?normalizeMediaUrl(field(b.videoUrl,2048,true)):''
+    check(!videoUrl||safeLink(videoUrl,true))
     const tags=b.tags??old?.tags??[]
     check(Array.isArray(tags)&&tags.length<=8)
     const dish={tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??s.menu.length+1,revision,name:field(b.name,30),category:categoryName(b.category),
       desc:field(b.desc??'',80,true),time:b.time,pic:b.pic,ingredients,steps,active:b.active,
-      ...info,coverUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu']),sourceUrl,
+      ...info,coverUrl,images,videoUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu']),sourceUrl,
       createdByRole:old?.createdByRole??(old?'chef':role),updatedByRole:role}
     if(!c.categories.includes(dish.category))c.categories.push(dish.category)
     if(!old&&c.ids.length)c.ids.unshift(dish.id)

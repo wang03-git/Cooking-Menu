@@ -149,6 +149,25 @@ async function exercise(url,guest,chef){
   large.set([255,216,255])
   await post('dish/parse-image',{images:Array(10).fill(large.toString('base64')),text:'',ai:false},g)
   await post('dish/parse-image',{images:Array(11).fill('/9j/'),text:''},g,400)
+  await post('dish',{
+    name:'小红书视频菜',category:'主食',time:15,pic:0,desc:'教程测试',
+    ingredients:'鸡蛋 2 个',steps:'翻炒 3 分钟',active:true,
+    images:['https://sns-webpic-qc.xhscdn.com/dish1.jpg'],
+    videoUrl:'https://sns-video-bd.xhscdn.com/dish1.mp4',
+    sourceType:'xiaohongshu',
+    sourceUrl:'https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60718293a4b'
+  },c)
+  await post('dish',{
+    name:'非法媒体外链',category:'主食',time:10,pic:0,desc:'',
+    ingredients:'鸡蛋 1 个',steps:'煎熟',active:true,
+    videoUrl:'https://evil.example.com/bad.mp4'
+  },c,400)
+  const imported=(await read(g)).menu.find(d=>d.name==='小红书视频菜')
+  assert.deepEqual(imported.images,['https://sns-webpic-qc.xhscdn.com/dish1.jpg'])
+  assert.equal(imported.videoUrl,'https://sns-video-bd.xhscdn.com/dish1.mp4')
+  assert.equal(imported.sourceUrl,undefined)
+  assert.equal((await fetch(url+'media/proxy?url=https://sns-webpic-qc.xhscdn.com/a.jpg')).status,401)
+  assert.equal((await fetch(url+'media/proxy?url=https://evil.com/a.jpg',{headers:{cookie:g}})).status,400)
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }
