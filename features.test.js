@@ -76,3 +76,17 @@ test('optional prep and receipt preserve role checks and actual elapsed time',t=
   assert.equal(v.minutes,10)
   assert.equal(v.dishes[0].count,1)
 })
+
+test('listing switch preserves today’s stock and blocks incomplete recipes',()=>{
+  const s=fresh()
+  const toggle=(id,revision,active)=>change(s,'chef','/dish/availability',{id,revision,active})
+  change(s,'guest','/dish/stock',{id:1,revision:0,soldOut:true})
+  fails(409,()=>toggle(1,0,false))
+  fails(400,()=>toggle(1,1,'false'))
+  toggle(1,1,false)
+  toggle(1,2,true)
+  assert.equal(view(s,'guest').menu.find(d=>d.id===1).soldOut,true)
+  toggle(3,0,false)
+  fails(422,()=>toggle(3,1,true))
+  assert.equal(s.menu.find(d=>d.id===3).active,false)
+})

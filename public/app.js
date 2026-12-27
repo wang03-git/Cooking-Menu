@@ -12,6 +12,28 @@ import {modes,scenes,spice,portions,avoid} from './options.js'
 const $=s=>document.querySelector(s), modal=$('dialog')
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const paths={
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+ sliders:'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M11 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ bell:'M4 17c4-4-1-13 8-13s4 9 8 13H4M10 20q2 3 4 0M12 2v2',
+ dice:'M3 9l9-5 9 5v9l-9 4-9-4ZM3 9l9 4 9-4M12 13v9M7 14v.5m9 2v.5m2-4v.5M11 8h1M4 2v3M2.5 3.5h3',
+ fridge:'M5 2h12q2 0 2 2v16q0 2-2 2H5q-2 0-2-2V4q0-2 2-2M3 10h16M6 6v2m0 5v3M16 16q-4-4-5 0t4 5q5 1 5-4 0-4-4-1M16 15q0-3 2-3',
+ wish:'M5 2h15v20H5zM3 6h4m-4 6h4m-4 6h4M13 16l-3-4c-2-4 2-5 3-2 2-3 6-2 4 2z',
+ calendar:'M3 5h18v16H3zM3 10h18M7 3v4m10-4v4M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1',
+ chef:'M6 14C0 14 1 5 7 6q5-8 10 0c6-1 7 8 1 8v7H6zM6 17h12m-8-3v-3m4 3v-3',
+ stats:'M3 20V9h4v11zM10 20V4h4v16zM17 20v-7h4v7z',
+ box:'M2 8l10-5 10 5-10 5zM2 8v9l10 5 10-5V8M12 13v9M7 6l10 5',
+ tag:'M3 3h9l10 10-9 9L3 12zM9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0',
+ folder:'M2 6h8l2 2h10v12H2zM2 11h20',
+ photo:'M3 4h18v16H3zM3 17l6-6 5 5 3-3 4 4M17 8a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+ link:'M10 7l3-3c5-5 12 2 7 7l-3 3M7 10l-3 3c-5 5 2 12 7 7l3-3M8 16l8-8',
+ video:'M2 5h13v14H2zM15 10l7-4v12l-7-4M7 9l4 3-4 3z',
+ tiles:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ sort:'M5 3v18l-3-4m3 4 3-4M11 5h10m-10 7h7m-7 7h4',
+ trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
+ broom:'M20 2L10 12M8 10l6 6-4 6H2l3-9zM5 13l6 6',
+ spark:'M11 3q0 8 8 9-8 1-8 9-1-8-9-9 8-1 9-9M19 2v5m-2.5-2.5h5M4 18v4m-2-2h4',
+ notice:'M3 9h5l11-5v16l-11-5H3zM8 9v6m-3 0 2 6h3l-2-6M22 10v4',
+
  cat:'M3 12V3l6 4q3-1 6 0l6-4v10q0 8-9 8t-9-9 M8 12v1m8-1v1m-5 3q1 1 2 0',
  heart:'M12 21 3 12C-3 4 7-1 12 6 17-1 27 4 21 12Z',
  clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
@@ -34,7 +56,6 @@ const coverSrc=d=>d.coverUrl||(d.images?.[0]?proxyMedia(d.images[0],d,'image',0)
 const pic=d=>`<img loading="lazy" class="${d.coverUrl||d.images?.[0]?'real':''}" src="${esc(coverSrc(d))}" data-fallback="/${d.pic}.webp" alt="">`
 const kitty='<img class="kitty" src="/kitty.webp" alt="Hello Kitty">'
 const signature='<div class="signature">Made with love by WTW for CYM ♡</div>'
-const logo=`<strong><img class="brand" src="/192.png" alt="">瑶瑶小厨</strong>`
 const phases={pending:'待接单',preparing:'备菜中',cooking:'制作中',ready:'已做好 · 待收餐',
   completed:'已完成',reviewed:'已完成 · 已评价',cancelled:'已取消',rejected:'已拒单'}
 let state={},chef=false,page='menu',cat='全部',cart={},note='',timer,busy=false,editing,key,seq=0
@@ -79,7 +100,7 @@ async function refresh(force=false){
     const resume=!state.role&&next.role?pendingNote(next.role):null
     if(next.role!==state.role){
       modal.close()
-      clearDraft();sub='';specialOnly=false;cat='全部';prepOpen=false
+      adminQuery='';listing='全部';queue=0;clearDraft();sub='';specialOnly=false;cat='全部';prepOpen=false
       if(next.role==='guest'){
         const draft=readDraft()
         if(draft)({cart,note,key,custom,scene,when,coupon=''}=draft)
@@ -141,14 +162,51 @@ function step(d){
 }
 function card(d){
   const liked=state.favorites.includes(d.id)
-  const badge=d.videoUrl?'<span class="badge">▶ 视频</span>':d.images?.length>1?`<span class="badge">${d.images.length} 图</span>`:''
-  return `<article>
-    <button class="photo" data-act="detail:${d.id}" aria-label="查看${esc(d.name)}">${pic(d)}${badge}</button>
-    ${managing()?'':button('fav:'+d.id,icon('heart'),'fav '+(liked?'liked':''),liked?'取消收藏':'收藏')}
-    <h3>${esc(d.name)}</h3>${d.heat&&d.heat!=='不辣'?'<em>'+esc(d.heat)+'</em>':''}${tags(d)}${costLabel(d)}${managing()&&d.recipeStatus==='incomplete'?'<mark class="warn">待完善配料/步骤</mark>':''}<small>${esc(d.desc)}</small>
-    <footer><span>${icon('clock')}${d.time} 分钟</span>${managing()?button('edit:'+d.id,d.active?'编辑':'已下架 · 编辑','pill'):step(d)}</footer>
-    ${managing()&&d.active?button('stock:'+d.id,d.soldOut?'今日售罄 · 恢复供应':'标记今日售罄','stock'):''}
+  const price=d.cost?'参考成本约 '+d.cost+(d.pending?'*':''):'待定价'
+  const spice=d.heat&&d.heat!=='不辣'?`<span class="pepper" aria-label="${esc(d.heat)}" title="${esc(d.heat)}">🌶</span>`:''
+  return `<article class="dish${d.cost?' priced':''}">
+    <button class="photo" data-act="detail:${d.id}" aria-label="查看${esc(d.name)}">${pic(d)}${d.videoUrl?'<span class="badge">▶</span>':''}${d.low?.length?'<span class="shortage">缺料</span>':''}</button>
+    ${button('fav:'+d.id,icon('heart'),'fav '+(liked?'liked':''),liked?'取消收藏':'收藏')}
+    <div class="caption"><h3>${esc(d.name)}</h3>
+    <div class="meta"><small>${d.time}${d.cost?'′':'分钟'} · ${esc(price)}</small>${spice}</div>${step(d)}</div>
   </article>`
+}
+let listing='全部',adminQuery='',queue=0
+const listingStates=['全部','已上架','草稿','售罄']
+const listingState=d=>!d.active?'草稿':d.soldOut?'售罄':'已上架'
+function adminRow(d){
+  const status=d.missing?.length?(d.missing.some(m=>m!=='制作步骤')?'缺用量':'缺步骤'):'完整'
+  return `<article class="adminRow">
+    ${button('detail:'+d.id,pic(d),'thumb','查看'+d.name)}
+    <div class="desc"><h3>${esc(d.name)}</h3><small>${esc([d.category,d.subCategory].filter(Boolean).join(' › '))}</small>
+    <div class="flags"><b class="${status==='完整'?'ok':'missing'}">${status}</b>${d.active?button('stock:'+d.id,d.soldOut?'售罄 · 恢复':'标售罄',d.soldOut?'sold':''):'<b>草稿</b>'}</div></div>
+    <div class="rowEnd"><small>${d.cost?'参考成本约 '+esc(d.cost)+(d.pending?'*':''):'待定价'}</small>
+    <div>${button('edit:'+d.id,'编辑','editLink','编辑'+d.name)}
+    <button data-act="publish:${d.id}" role="switch" aria-checked="${d.active}" aria-label="${d.active?'下架':'上架'}${esc(d.name)}" class="switch"></button></div></div>
+  </article>`
+}
+function matches(d,value){
+  const words=[d.keywords||d.name,d.category,d.subCategory].join(' ').toLowerCase()
+  return value.toLowerCase().trim().split(/\s+/).every(q=>words.includes(q)||[...q].reduce((pos,ch)=>pos<0?-1:words.indexOf(ch,pos)+1||-1,0)>0)
+}
+function adminList(){
+  const rows=state.menu.filter(d=>matches(d,adminQuery))
+  const tabs=listingStates.map((s,i)=>button('listing:'+i,s+' '+(i?rows.filter(d=>listingState(d)===s).length:rows.length),s===listing?'active':'')).join('')
+  const shown=rows.filter(d=>listing==='全部'||listingState(d)===listing)
+  return `<div class="statusTabs">${tabs}</div><div class="adminTools">
+    ${button('arrange',icon('sort')+'分类排序')+button('classify',icon('tiles')+'批量分类')+button('trash',icon('trash')+'回收站')}
+    ${state.cloud&&chef?button('cleanup',icon('broom'),'','清理预览图'):''}</div>
+    <div class="rows">${shown.map(adminRow).join('')||'<center>暂无符合条件的菜品</center>'}</div>`
+}
+function admin(){
+  return `<div class="adminTitle"><h2>菜品管理</h2><small>共 ${state.menu.length} 道菜</small></div>
+    <div class="adminSearch">${finder(true)}${button('edit',icon('plus')+'新增','new')}</div>
+    <h3 class="groupTitle">${icon('spark')}智能导入</h3>
+    <div class="importTiles">${tiles([['import','photo','图片 / 正文','拍照或粘贴文字'],['link','link','小红书链接','导入笔记'],['video','video','视频识别','提取菜谱']])}</div>
+    <div id="adminList">${adminList()}</div>`
+}
+function tiles(entries){
+  return entries.map(([act,k,label,hint])=>button(act,icon(k)+'<b>'+label+'</b>'+(hint?'<small>'+hint+'</small>':''))).join('')
 }
 const mini=(act,text)=>button(act,text,'pill')
 const dishById=id=>state.menu.find(d=>d.id===id)
@@ -210,15 +268,77 @@ function videoForm(){
 function match(d){
   if(sub&&page!=='likes'&&d.subCategory!==sub)return false
   if(specialOnly&&page==='menu'&&!managing()&&!state.festival.ids.includes(d.id))return false
-  const queries=filter.query.toLowerCase().trim().split(/\s+/)
-  const words=d.keywords||d.name
-  return queries.every(q=>words.includes(q)||[...q].reduce((pos,ch)=>pos<0?-1:words.indexOf(ch,pos)+1||-1,0)>0)&&(!filter.heat.length||filter.heat.includes(d.heat))&&
+  return matches(d,filter.query)&&(!filter.heat.length||filter.heat.includes(d.heat))&&
     (filter.time==='全部用时'||(filter.time==='慢炖 30 分钟以上'?d.time>30:d.time<=parseInt(filter.time)))
 }
-function finder(){
-  return `<div class="finder"><input type="search" id="query" placeholder="搜菜名、食材、标签或拼音首字母" aria-label="搜索菜品" value="${esc(filter.query)}">
-    ${mini('filters',filter.heat.length||filter.time!=='全部用时'?'已筛选':'筛选')}</div>
-    <div class="tools">${mini('spin','今天吃什么？')+mini('fridge','清冰箱')+mini('wishes','心愿单')+mini('memory','干饭日历')+mini('week','一周食谱')}</div>`
+function progress(o){
+  if(o.status>2)return ''
+  const index={pending:0,preparing:1,cooking:1,ready:2,completed:3,reviewed:3}[o.phase]
+  const steps=['待接单',o.preparing?'备菜中':'制作中','待收餐',o.phase==='completed'?'待评价':'已评价']
+  return '<ol class="progress">'+steps.map((s,i)=>`<li class="${i<index||o.phase==='reviewed'?'done':i===index?'now':''}">${s}</li>`).join('')+'</ol>'
+}
+function workspace(){
+  const waiting=state.orders.filter(o=>o.status===0).length
+  const cooking=state.orders.filter(o=>o.status===1).length
+  const prep=state.shopping.filter(i=>!i.ready).length
+  const low=state.stock.filter(i=>i.qty<=i.min).length
+  const cards=[['queue:1','待接单',waiting,'待处理订单'],['queue:2','制作中',cooking,'含备菜中'],['prep','待备料',prep,'食材清单'],['inventory','低库存',low,'余量提醒']]
+  return `<div class="kitchen deskNote">${button('settings',icon('notice')+esc(state.kitchen.announcement||'今天也要用心做菜呀～'),'','设置营业状态和公告')}</div>
+    <div class="metrics">${cards.map(([a,t,n,h])=>button(a,'<b>'+t+'</b><strong>'+n+'</strong><small>'+h+'</small>')).join('')}</div>
+    <div class="deskBox"><h3 class="groupTitle">${icon('chef')}厨房管理</h3><div class="deskTiles">${tiles([['materials','order','价格单'],['inventory','box','库存'],['festival','tag','限定'],['backup','folder','备份']])}</div></div>`
+}
+function tickets(){
+  const active=state.orders.filter(o=>o.status<2||o.phase==='ready')
+  const history=state.orders.filter(o=>o.status>2||o.phase==='completed'||o.phase==='reviewed')
+  const label=queue===1?'待接单':queue===2?'制作中':'进行中订单'
+  const rows=queue?active.filter(o=>o.status===queue-1):active
+  const none='<center>'+kitty+'<p>暂时没有订单</p></center>'
+  return `${chef?workspace():'<div class="tools">'+mini('wishes','心愿单')+mini('week','一周食谱')+(state.cloud?mini('notifications','锁屏通知'):'')+'</div>'}
+    <div id="queue" class="title"><h3>${label} (${rows.length})</h3>${queue?mini('queue:0','查看全部'):chef?mini('wishes','心愿单'):''}</div>
+    ${rows.map(order).join('')||(!history.length||queue?none:'<small>没有进行中的订单</small>')}
+    ${!queue&&history.length?'<h3>历史订单</h3>'+history.map(order).join(''):''}`
+}
+function finder(adminMode=false){
+  const filtered=filter.heat.length||filter.time!=='全部用时'
+  return `<div class="search19">${icon('search')}<input type="search" id="query" placeholder="搜菜名、食材、拼音" aria-label="搜索菜品" value="${esc(adminMode?adminQuery:filter.query)}">
+    ${adminMode?'':button('filters',icon('sliders'),filtered?'filtered':'','筛选菜品')}</div>`
+}
+function menuView(){
+  const menu=state.menu.filter(d=>d.active)
+  const cats=['全部',...state.catalog.categories.filter(c=>menu.some(d=>d.category===c))]
+  if(!cats.includes(cat))cat='全部'
+  const children=childrenOf(cat)
+  if(!children.includes(sub))sub=''
+  if(!state.festival?.ids.some(id=>dishById(id)?.active)||state.festival.theme==='日常')specialOnly=false
+  const items=menu.filter(d=>page==='likes'?state.favorites.includes(d.id):cat==='全部'||d.category===cat)
+  const notice=state.kitchen.announcement||(closed()?'暂停接单，餐袋已保留':'瑶瑶公主想要吃什么？')
+  return `${page==='menu'?button('announcement',icon('notice')+'<b>'+esc(notice)+'</b>','notice'):''}
+    ${banner()}${finder()}
+    ${page==='menu'?`<div class="shortcuts">${tiles([['spin','dice','随便点'],['fridge','fridge','清冰箱'],['wishes','wish','心愿单'],['week','calendar','一周食谱']])}</div>
+    <div class="cats">${cats.map((c,i)=>button('cat:'+i,esc(c),c===cat?'on':'')).join('')}</div>
+    ${children.length?'<div class="cats narrow">'+['',...children].map((n,i)=>button('sub:'+i,esc(n||'全部细分'),n===sub?'on':'')).join('')+'</div>':''}`:''}
+    <div class="grid">${items.filter(match).map(card).join('')||'<center>'+kitty+'<p>没有符合条件的菜品</p></center>'}</div>
+    <div class="footnote">* 仅含已定价食材，详情可查看待定项。${signature}</div>`
+}
+function shell(){
+  const tabs=chef?[['orders','chef','接单台'],['menu','food','菜品'],['prep','box','备料'],['insights','stats','统计']]:
+    [['menu','food','菜单'],['likes','heart','收藏'],['orders','order','订单'],['calendar','calendar','日历']]
+  const management=page==='manage'||chef&&page==='menu'
+  const title=management?'瑶瑶小厨':({menu:'瑶瑶小厨',likes:'我的收藏',orders:chef?'大厨工作台':'我的订单',prep:'备料清单',calendar:'干饭日历',insights:'厨房统计'})[page]
+  const nav=tabs.map(([p,k,t])=>button(p,icon(k)+t,page===p||page==='manage'&&p==='menu'?'on':'')).join('')
+  const count=Object.values(cart).reduce((a,b)=>a+b,0)
+  const kitchen=state.kitchen
+  const status=chef?button('toggleMode',esc(kitchen.mode),'mode','切换营业或打烊'):'<b class="mode">'+esc(kitchen.mode)+'</b>'
+  const bell=chef?button(state.cloud?'notifications':'sounds',icon('bell'),state.orders.some(o=>o.status===0)?'alert':'','通知设置'):''
+  const actions=!chef&&page==='menu'?button('manage',icon('tiles'),'','菜品管理'):page==='manage'?button('menu','返回菜单','back'):''
+  const pageBody=management?admin():page==='orders'?tickets():page==='prep'?'<div class="tools">'+mini('inventory','冰箱库存')+mini('week','一周食谱')+mini('fridge','清冰箱')+'</div>'+shoppingPanel():
+    page==='calendar'||page==='insights'?'<div class="report"></div>':menuView()
+  return `<header class="top19"><div><strong><img class="brand" src="/192.png" alt="">${title}</strong>
+    <div class="topActions ${closed()?'rest':''}">${page==='menu'&&!chef||chef&&page==='orders'?status:''}${actions}${bell}
+    ${button('profile',current().avatar?avatar():'<img src="/kitty.webp" alt="">','user19','个人资料 · '+current().nickname)}</div></div></header>
+    <main class="v19 ${management?'management':page}"><div id="alarms"></div>${pageBody}</main>
+    ${count&&!managing()?button('bag',icon('bag')+'已选 '+count+' 份<b>查看餐袋 ›</b>','basket'):''}
+    <nav class="dock" aria-label="主导航">${nav}</nav>`
 }
 function filters(){
   show(`<h2>筛选菜品</h2><form id="filters">${select('time','用时',['全部用时','15 分钟以内','30 分钟以内','慢炖 30 分钟以上'],filter.time)}
@@ -280,7 +400,7 @@ async function recommend(b){
 function orderExtras(o){
   const id=o.id,btn=(act,title)=>mini(act+':'+id,title)
   let actions=''
-  if(o.status===0)actions=chef?btn('reject','拒单'):btn('cancel','取消订单')
+  if(o.status===0&&!chef)actions=btn('cancel','取消订单')
   if(o.status===1){
     if(!chef){
       if(!o.extra)actions+=btn('extra','申请加菜')
@@ -365,7 +485,7 @@ function clocks(){
 }
 setInterval(clocks,1000)
 
-function memory(){
+function memory(draw=show){
   const done=state.orders.filter(o=>o.status===2),days=new Map(),hours=new Map(),scenes=new Map()
   for(const o of done){
     const dt=new Date(o.date+8*3600000).toISOString()
@@ -377,7 +497,7 @@ function memory(){
   const ranked=m=>[...m].sort((a,b)=>b[1]-a[1])
   const medals=[done.length&&'初次掌勺',done.length>=10&&'米其林大厨',done.some(o=>o.items.every(d=>d.time<=15))&&'快手炒菜王',done.some(o=>o.items.some(d=>/甜|蛋糕/.test(d.category+d.name)))&&'甜点魔术师'].filter(Boolean)
   const lines=['瑶瑶小厨 · 我们的干饭日历',days.size+' 天一起吃饭 · 大厨完成 '+done.length+' 单','最常点餐 · '+(ranked(hours)[0]?.[0]||'暂无记录'),'最爱菜品',...insights(done).dishes.map((d,i)=>(i+1)+'  '+d.name+'  ·  '+d.count+' 单'),'用餐场景',...ranked(scenes).map(([k,n])=>k+'  ·  '+n+' 单'),'主厨勋章',...medals,'Made with love by WTW for CYM ♡']
-  show(`<h2>我们的干饭日历</h2><div class="memory">${lines.slice(1).map(t=>'<p>'+esc(t)+'</p>').join('')}</div>
+  draw(`<h2>我们的干饭日历</h2><div class="memory">${lines.slice(1).map(t=>'<p>'+esc(t)+'</p>').join('')}</div>
     ${mini('saveReport','保存纪念卡片')}<h3>用餐记录</h3><div class="tools">${mini('prevMonth','上月')}<b id="month"></b>${mini('nextMonth','下月')}</div><div id="days"></div>`)
   const now=new Date(Date.now()+28800000)
   let month=now.getUTCMonth()
@@ -391,6 +511,11 @@ function memory(){
         const n=days.get(prefix+'-'+String(i+1).padStart(2,'0'))
         return n?'<mark>'+(i+1)+'<small>'+n+'单</small></mark>':'<div>'+(i+1)+'</div>'
       }).join('')
+  }
+  if(page==='calendar'){
+    const grid=$('#days'),tools=grid.previousElementSibling
+    tools.previousElementSibling.remove()
+    $('.report').prepend(tools,grid)
   }
   calendar()
   $('[data-act=prevMonth]').onclick=()=>{month--;calendar()}
@@ -436,17 +561,18 @@ async function cleanup(){
 const fail=e=>tell(e.message||'操作失败')
 
 function order(o){
-  return `<section><footer><b>订单 #${o.id} · ${new Date(o.date).toLocaleString('zh-CN')}</b><mark>${phases[o.phase]}</mark></footer>
+  return `<section><footer><b>订单 #${o.id} · ${new Date(o.date).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}</b>${chef&&o.status===0?button('reject:'+o.id,'拒单','reject'):''}<mark>${phases[o.phase]}</mark></footer>
+    ${progress(o)}
     ${o.guest?'<p>'+esc(o.guest.nickname)+' 的订单</p>'+dietNote(o.guest):''}
     ${o.status===1&&o.readyAt?'<p>预计出餐 · '+new Date(o.readyAt).toLocaleString('zh-CN',{dateStyle:'short',timeStyle:'short'})+'</p>':''}
-    ${o.scene?'<p class="reservation">'+esc(o.scene)+' · '+(o.scheduled?'预约 '+new Date(o.scheduled).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'}):'尽快做好')+'</p>':''}
+    ${o.scene&&(o.scheduled||o.scene!=='日常用餐')?'<p class="reservation">'+esc(o.scene)+' · '+(o.scheduled?'预约 '+new Date(o.scheduled).toLocaleString('zh-CN',{dateStyle:'medium',timeStyle:'short'}):'尽快做好')+'</p>':''}
     ${o.items.map((d,i)=>`<div class="line">${pic(d)}<b>${esc(d.name)} × ${d.qty}${d.options?'<small class="taste">'+esc(preference(d.options))+'</small>':''}</b>${chef?button('recipe:'+o.id+':'+i,'制作教程','pill'):''}</div>`).join('')}
     ${o.receivedAt!=null?'<small>已收餐 · '+new Date(o.receivedAt).toLocaleString('zh-CN')+'</small>':''}
     ${orderExtras(o)}
     ${o.note?'<p>留言 · '+esc(o.note)+'</p>':''}
     ${!chef&&o.phase==='ready'?button('received:'+o.id,'确认收餐','primary'):''}
-    ${chef&&o.status===0?button('estimate:'+o.id,'先备菜或填写预计时间','pill'):''}
-    ${chef&&o.preparing?button('cook:'+o.id,'开始制作','primary'):chef&&o.status<2&&!o.extra?button('status:'+o.id+':'+(o.status+1),o.status?'做好啦':'接单并开始制作','primary'):''}</section>`
+    ${chef&&o.status===0?'<div class="orderBtns">'+button('estimate:'+o.id,'先备菜','secondary')+button('status:'+o.id+':1','接单制作','primary')+'</div>':''}
+    ${chef&&o.preparing?button('cook:'+o.id,'开始制作','primary'):chef&&o.status===1&&!o.extra?button('status:'+o.id+':2','做好啦','primary'):''}</section>`
 }
 function render(){
   if(!state.role){
@@ -454,30 +580,17 @@ function render(){
     if(state.demo)post('login',{role:'guest'})
     return
   }
-  const tabs=[['menu','food',chef?'菜品管理':'点餐'],['orders','order',chef?'接单台':'我的订单']]
-  if(!chef)tabs.push(['likes','heart','收藏'])
-  const menu=state.menu.filter(d=>managing()||d.active)
-  const cats=['全部',...(state.catalog?.categories||[...new Set(menu.map(d=>d.category))]).filter(c=>c!=='全部'&&menu.some(d=>d.category===c))]
-  if(!cats.includes(cat))cat='全部'
-  const children=childrenOf(cat)
-  if(!children.includes(sub))sub=''
-  if(!state.festival?.ids.some(id=>dishById(id)?.active)||state.festival.theme==='日常')specialOnly=false
-  const items=menu.filter(d=>page==='likes'?state.favorites.includes(d.id):cat==='全部'||d.category===cat)
-  const count=Object.values(cart).reduce((a,b)=>a+b,0)
-  $('#root').innerHTML=`<header><div>${logo}<nav>${tabs.map(([p,k,t])=>button(p,icon(k)+t,page===p?'on':'')).join('')}</nav>
-    ${button('profile',avatar()+'<span>'+esc(current().nickname)+'</span>'+icon('down'),'profile')}</div></header>
-    <main>${page==='menu'&&!chef?`<aside><div><b>♥ &nbsp; Cooking for You</b><h1>瑶瑶公主想要吃什么？</h1>${signature}</div>${kitty}</aside>`:''}
-    ${banner()}<div id="alarms"></div>${page==='orders'?`<h2>${chef?'接单台':'我的订单'}</h2><div class="tools">${mini('wishes','心愿单')+mini('memory','干饭日历')+mini('week','一周食谱')+(state.cloud?mini('notifications','锁屏通知'):'')}</div>${chef?kitchenPanel()+shoppingPanel():''}${state.orders.map(order).join('')||empty('还没有订单')}`:
-    `${chef?'':kitchenPanel()}<div class="title"><h2>${page==='likes'?'我的收藏':managing()?'菜品管理':'今日菜单'}</h2>${managing()?button('edit',icon('plus')+'新增菜品','pill'):button('manage','菜品管理','pill')}</div>
-    ${managing()?'<div class="tools">'+mini('video','视频导入')+button('import','图片 / 正文导入','pill')+button('link','小红书导入','pill')+button('arrange','分类与排序','pill')+mini('classify','批量分类')+mini('trash','回收站')+(state.cloud&&chef?mini('cleanup','清理预览图'):'')+'</div>':''}
-    ${chef?'<div class="tools">'+mini('materials','物料价格单')+mini('inventory','冰箱库存')+mini('festival','限定菜单')+mini('backup','导出备份')+'</div>':''}
-    ${finder()}
-    ${page==='menu'||page==='manage'?'<div class="cats">'+cats.map((c,i)=>button('cat:'+i,esc(c),c===cat?'on':'')).join('')+'</div>':''}
-    ${page!=='likes'&&children.length?'<div class="cats narrow">'+['',...children].map((n,i)=>button('sub:'+i,esc(n||'全部细分'),n===sub?'on':'')).join('')+'</div>':''}
-    <div class="grid">${items.filter(match).map(card).join('')||empty('没有符合条件的菜品')}</div>`}
-    ${count&&!managing()?button('bag',icon('bag')+' 已选 '+count+' 份　 查看餐袋 →','bag'):''}</main>`
+  const scrolls=[...document.querySelectorAll('.cats')].map(el=>el.scrollLeft)
+  $('#root').innerHTML=shell()
+  document.querySelectorAll('.cats').forEach((el,i)=>{
+    el.scrollLeft=scrolls[i]||0
+    const on=el.querySelector('.on')
+    if(on&&(on.offsetLeft<el.scrollLeft||on.offsetLeft+on.offsetWidth>el.scrollLeft+el.clientWidth))el.scrollLeft=on.offsetLeft-12
+  })
+  const report=html=>$('.report').innerHTML=html
+  if(page==='calendar')memory(report)
+  if(page==='insights')stats(html=>report(html+mini('memory','干饭日历')))
   clocks()
-  function empty(t){return '<center>'+kitty+'<p>'+t+'</p></center>'}
 }
 const cartOpen=()=>modal.open&&$('#order')
 let custom={},scene=scenes[0],when='',prepOpen=false
@@ -525,9 +638,9 @@ async function saveAccount(form){
   }catch(e){tell(e.message)}
   finally{busy=false}
 }
-function stats(){
+function stats(draw=show){
   const v=insights(state.orders)
-  show(`<h2>用餐统计</h2><p>已做好 <strong>${v.count} 单</strong></p>
+  draw(`<h2>用餐统计</h2><p>已做好 <strong>${v.count} 单</strong></p>
     ${chef?`<p>平均接单到出餐 · ${v.samples?v.minutes+' 分钟（'+v.samples+' 单）':'暂无计时记录'}</p>`:''}
     <h3>常点菜品</h3>${v.dishes.map(d=>`<div class="rank"><b>${esc(d.name)}</b><meter value="${d.count}" max="${v.count}"></meter>${d.count} 单</div>`).join('')||'做好第一单后就能看到统计啦'}
     <h3>常选口味</h3>${v.tastes.map(([name,n])=>'<em>'+esc(name)+' · '+n+' 次</em>').join('')||'暂无口味记录'}
@@ -632,15 +745,6 @@ function customize(d){
     <label>其他要求<input maxlength="80" name="note" value="${esc(o.note)}" placeholder="只针对这道菜"></label>
     <small>同一道菜的所有份数使用相同口味。</small>
     <button class="primary">${cart[d.id]?'保存口味':'加入餐袋'}</button></form>`)
-}
-function kitchenPanel(){
-  const k=state.kitchen||{mode:modes[0]}
-  const pending=state.orders.filter(o=>o.status===0).length
-  const cooking=state.orders.filter(o=>o.status===1).length
-  return `<div class="kitchen ${closed()?'rest':''}"><div><b>${esc(k.mode)}</b>${chef?`<span>待接单 ${pending}　制作中 ${cooking}</span>`:''}
-    ${k.announcement?`<p>${esc(k.announcement)}</p>`:''}
-    ${closed()?'<small>暂停接单，已提交的订单仍会继续处理。</small>':''}</div>
-    ${chef?button('settings','厨房设置','pill'):''}</div>`
 }
 function settings(){
   const k=state.kitchen
@@ -1039,6 +1143,18 @@ document.addEventListener('click',e=>{
   switch(a){
     case 'close':if($('#taste')&&chosen().length)return bag();return modal.close()
     case 'taste':return customize(d)
+    case 'publish':
+      if(!d)return tell('菜品已更新，请刷新')
+      if(!d.active&&d.recipeStatus!=='complete'){edit(d);return tell('请补全食材用量和步骤，再上架')}
+      return post('dish/availability',{id,revision:d.revision,active:!d.active},()=>tell(d.active?'已下架':'已上架'))
+    case 'listing':listing=listingStates[id];$('#adminList').innerHTML=adminList();return
+    case 'announcement':return show('<h2>'+esc(state.kitchen.mode)+'</h2><p>'+esc(state.kitchen.announcement||'瑶瑶公主想要吃什么？')+'</p>'+signature)
+    case 'toggleMode':{
+      const mode=closed()?modes[0]:modes[2]
+      if(confirm('切换至「'+mode+'」？'))return post('kitchen',{...state.kitchen,mode})
+      return
+    }
+    case 'queue':queue=id;render();$('#queue').scrollIntoView?.({behavior:'smooth'});return
     case 'settings':return settings()
     case 'copy':return copyList()
     case 'filters':return filters()
@@ -1162,6 +1278,7 @@ document.addEventListener('click',e=>{
       break
     default:{
       const switchView=!chef&&(page==='manage'||a==='manage')
+      queue=0;if(a==='prep')prepOpen=true
       page=a;sub='';specialOnly=false;cat='全部';window.scrollTo(0,0)
       if(switchView)return refresh(true)
     }
@@ -1188,6 +1305,7 @@ document.addEventListener('change',e=>{
 })
 document.addEventListener('input',e=>{
   if(e.target.id==='query'){
+    if($('#adminList')){adminQuery=e.target.value;$('#adminList').innerHTML=adminList();return}
     filter.query=e.target.value
     const items=state.menu.filter(d=>(managing()||d.active)&&match(d)&&(page==='likes'?state.favorites.includes(d.id):cat==='全部'||cat===d.category))
     $('.grid').innerHTML=items.map(card).join('')||'<center>没有符合条件的菜品</center>'

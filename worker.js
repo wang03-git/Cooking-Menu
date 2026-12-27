@@ -9,7 +9,7 @@ import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {dictionary,change, check, visible, kitchenDay} from './kitchen.js'
 
-const paths=new Set(['/materials','/backup','/inventory','/material','/festival','/journal','/week','/dish/parse-video','/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/materials','/backup','/inventory','/material','/festival','/journal','/week','/dish/parse-video','/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/availability','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
