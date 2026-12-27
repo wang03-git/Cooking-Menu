@@ -467,7 +467,7 @@ function render(){
     <main>${page==='menu'&&!chef?`<aside><div><b>♥ &nbsp; Cooking for You</b><h1>瑶瑶公主想要吃什么？</h1>${signature}</div>${kitty}</aside>`:''}
     ${banner()}<div id="alarms"></div>${page==='orders'?`<h2>${chef?'接单台':'我的订单'}</h2><div class="tools">${mini('wishes','心愿单')+mini('memory','干饭日历')+mini('week','一周食谱')+(state.cloud?mini('notifications','锁屏通知'):'')}</div>${chef?kitchenPanel()+shoppingPanel():''}${state.orders.map(order).join('')||empty('还没有订单')}`:
     `${chef?'':kitchenPanel()}<div class="title"><h2>${page==='likes'?'我的收藏':managing()?'菜品管理':'今日菜单'}</h2>${managing()?button('edit',icon('plus')+'新增菜品','pill'):button('manage','菜品管理','pill')}</div>
-    ${managing()?'<div class="tools">'+mini('video','视频导入')+button('import','图片 / 正文导入','pill')+button('link','小红书导入','pill')+button('arrange','分类与排序','pill')+mini('trash','回收站')+(state.cloud&&chef?mini('cleanup','清理预览图'):'')+'</div>':''}
+    ${managing()?'<div class="tools">'+mini('video','视频导入')+button('import','图片 / 正文导入','pill')+button('link','小红书导入','pill')+button('arrange','分类与排序','pill')+mini('classify','批量分类')+mini('trash','回收站')+(state.cloud&&chef?mini('cleanup','清理预览图'):'')+'</div>':''}
     ${chef?'<div class="tools">'+mini('materials','物料价格单')+mini('inventory','冰箱库存')+mini('festival','限定菜单')+mini('backup','导出备份')+'</div>':''}
     ${finder()}
     ${page==='menu'||page==='manage'?'<div class="cats">'+cats.map((c,i)=>button('cat:'+i,esc(c),c===cat?'on':'')).join('')+'</div>':''}
@@ -534,6 +534,33 @@ function stats(){
 function sounds(){
   show(`<h2>新单提示音</h2><p>仅在本机前台接到新单时播放，请先点选试听。静音模式或系统限制可能影响播放。</p>
     ${Object.entries({off:'关闭',bell:'风铃',bird:'小鸟',soft:'轻柔'}).map(([key,label])=>button('tone:'+key,label+(soundChoice()===key?' ✓':''),'pill')).join('')}`)
+}
+function classify(){
+  const {catalog,menu}=state
+  const categories=catalog.tree.map(({name,children})=>({
+    name,from:name,children:children.map(name=>({name,from:name}))
+  }))
+  const choices=catalog.tree.flatMap(({name,children})=>['',...children].map(subCategory=>({category:name,subCategory})))
+  const options=choices.map(({category,subCategory},i)=>'<option value="'+i+'">'+esc(category+' › '+(subCategory||'未细分'))+'</option>').join('')
+  const rows=menu.map(d=>'<label>'+esc(d.name)+(d.active?'':' · 已下架')+'<select>'+options+'</select></label>')
+  show('<h2>批量分类</h2><p>只修改分类，保留菜谱、排序和上架状态。新增子类请先在「分类与排序」保存。</p><form id="classify">'+rows.join('')+'<button class="primary">保存菜品分类</button></form>')
+  const form=$('#classify'),inputs=[...form.querySelectorAll('select')]
+  inputs.forEach((input,i)=>{
+    const d=menu[i]
+    input.selectedIndex=choices.findIndex(v=>v.category===d.category&&v.subCategory===(d.subCategory||''))
+  })
+  form.onsubmit=e=>{
+    e.preventDefault()
+    e.stopPropagation()
+    const moves=[]
+    for(const [i,d] of menu.entries()){
+      const target=choices[inputs[i].selectedIndex]
+      if(!target)return tell('请为每道菜选择分类')
+      if(target.category!==d.category||target.subCategory!==(d.subCategory||''))moves.push({id:d.id,revision:d.revision,...target})
+    }
+    if(!moves.length)return tell('没有修改分类')
+    post('catalog',{revision:catalog.revision,categories,ids:menu.map(d=>d.id),moves},()=>tell('已更新 '+moves.length+' 道菜的分类'))
+  }
 }
 function arrange(){
   const c=state.catalog
@@ -853,15 +880,6 @@ function backToNote(){
   if(!awaitingNote||document.hidden||!modal.open||!$('#importer'))return
   awaitingNote=false
   $('.noteStatus').textContent='继续导入 · 请粘贴笔记正文或选择截图。仅重试链接仍需笔记公开可读。'
-  modal.querySelectorAll('[name=subCategory]').forEach((el,i)=>{
-    const list=document.createElement('datalist'),parent=el.form.elements.category
-    list.id='subList'+i
-    el.setAttribute('list',list.id)
-    el.after(list)
-    const update=()=>list.innerHTML=childrenOf(parent.value.trim()).map(t=>'<option>'+esc(t)+'</option>').join('')
-    parent.oninput=()=>{el.value='';update()}
-    update()
-  })
   modal.scrollTop=0
 }
 window.addEventListener('focus',backToNote)
@@ -1122,6 +1140,7 @@ document.addEventListener('click',e=>{
     case 'saveAll':return saveAll()
     case 'fav':return post('favorite',{id})
     case 'bag':return bag()
+    case 'classify':return classify()
     case 'presets':return usePresets()
     case 'child':return childRow(e.target.closest('details').querySelector('.branches'))
     case 'limited':cat='全部';sub='';specialOnly=!specialOnly;break

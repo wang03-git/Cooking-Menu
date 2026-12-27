@@ -64,3 +64,25 @@ test('opt-in video includes audio, taxonomy and ten frames, returns independent 
   assert.equal(parts.at(-1).inlineData.mimeType,'audio/wav')
   assert.deepEqual(drafts.map(d=>[d.sourceType,d.subCategory,d.coverIndex]),[['video','水果茶',0],['video','',9]])
 })
+
+test('CHF-04 moves only categories, including legacy incomplete dishes, and rejects stale or invalid batches',()=>{
+  const s=create()
+  change(s,'chef','/dish',{...dish})
+  change(s,'chef','/dish',{...dish,name:'草稿',active:false})
+  change(s,'guest','/order',{key:'snapshot',note:'',items:[{id:1,qty:1}]})
+  s.menu[1].ingredients='苹果'
+  const before=structuredClone(s)
+  const categories=[{from:'饮品',name:'饮品',children:[{from:'水果茶',name:'水果茶'},{name:'热饮/花茶'}]},{name:'甜品',children:[{name:'冰品/慕斯'}]}]
+  const apply=moves=>change(s,'chef','/catalog',{categories,moves,revision:before.catalog.revision,ids:[2,1]})
+  const move={id:1,revision:1,category:'饮品',subCategory:'热饮/花茶'}
+  const other={id:2,revision:1,category:'甜品',subCategory:'冰品/慕斯'}
+  assert.throws(()=>apply([move,{...other,revision:99}]),e=>e===409)
+  assert.throws(()=>apply([move,{...other,subCategory:'热饮/花茶'}]),e=>e===400)
+  assert.deepEqual(s,before)
+  apply([move,other])
+  assert.equal(s.menu[0].active,false)
+  assert.equal(s.menu[1].active,true)
+  assert.equal(s.menu[1].ingredients,'苹果')
+  assert.deepEqual(s.orders,before.orders)
+  assert.deepEqual(visible(structuredClone(s),'guest').catalog.tree,[{name:'饮品',children:['热饮/花茶']}])
+})
