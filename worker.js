@@ -2,9 +2,9 @@ import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
-import {change, check, visible} from './kitchen.js'
+import {change, check, visible, kitchenDay} from './kitchen.js'
 
-const paths=new Set(['/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/phase','/profile','/catalog','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -43,7 +43,7 @@ export class Kitchen extends DurableObject {
   read(meta){
     const list=(kind,order)=>this.sql.exec('SELECT body FROM records WHERE kind=? ORDER BY id '+order,kind).toArray().map(row=>JSON.parse(row.body))
     const dishes=list('dish','ASC')
-    return {...meta,menu:[...dishes.slice(menu.length).reverse(),...dishes.slice(0,menu.length)],orders:list('order','DESC')}
+    return {...meta,catalog:list('catalog','ASC')[0],menu:[...dishes.slice(menu.length).reverse(),...dishes.slice(0,menu.length)],orders:list('order','DESC')}
   }
   async login(b){
     const passwords={guest:this.env.GUEST_PASSWORD,chef:this.env.CHEF_PASSWORD}
@@ -85,7 +85,7 @@ export class Kitchen extends DurableObject {
       if(req.method==='GET'&&path==='/state'){
         if(!role)return respond({role:null})
         const meta=this.meta()
-        if(url.searchParams.get('v')===String(meta.version)&&url.searchParams.get('role')===role)
+        if(url.searchParams.get('day')===String(kitchenDay())&&url.searchParams.get('v')===String(meta.version)&&url.searchParams.get('role')===role)
           return new Response(null,{status:204,headers:{'Cache-Control':'no-store'}})
         return respond({...visible(this.read(meta),role,url.searchParams.get('manage')==='1'),role,media:!!this.env.MEDIA,ai:!!this.env.GEMINI_API_KEY})
       }
@@ -112,9 +112,11 @@ export class Kitchen extends DurableObject {
         result=change(s,role,path,b)
         if(s.version===meta.version)return
         for(const row of [result].flat())if(row?.ok)this.put('dish',s.menu.find(d=>d.id===row.id))
+        if(path==='/catalog')for(const dish of s.menu)this.put('dish',dish)
+        if(s.catalog&&(path==='/catalog'||path.startsWith('/dish')))this.put('catalog',{...s.catalog,id:1})
         if(path==='/order')this.put('order',s.orders[0])
-        if(path==='/status')this.put('order',s.orders.find(o=>o.id===b.id))
-        this.put('meta',{id:1,version:s.version,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
+        if(path==='/status'||path==='/phase')this.put('order',s.orders.find(o=>o.id===b.id))
+        this.put('meta',{id:1,version:s.version,profiles:s.profiles,favorites:s.favorites,kitchen:s.kitchen,prepared:s.prepared})
       })
       return respond(result??{ok:true})
     }catch(e){
