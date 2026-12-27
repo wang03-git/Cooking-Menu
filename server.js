@@ -20,7 +20,7 @@ const read=()=>JSON.parse(db.prepare('SELECT body FROM kitchen').get().body)
 const sessions=new Map(), attempts=new Map()
 const hash=value=>createHash('sha256').update(value).digest()
 const assets=new Map(readdirSync('public').map(file=>['/'+file,readFileSync('public/'+file)]))
-const types={html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
+const types={shortcut:'application/octet-stream',html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
   res.setHeader('Cache-Control','no-store')

@@ -187,3 +187,6 @@ em{display:inline-block;font-style:normal;font-size:13px;line-height:1.5;padding
 #importer [data-act=retryNote]{margin:10px auto 0}
 #sameTab{display:block;padding:10px 4px;margin-bottom:6px;text-align:center;color:#345526;font-weight:600}
 #noteActions a[aria-disabled=true]{opacity:.65;cursor:default}
+.shareGuide{background:#fff6d7;border-radius:14px;padding:12px;margin-bottom:12px;font-size:15px;line-height:1.6}
+.shareGuide summary{cursor:pointer;color:#385b29;font-weight:700}
+.shareGuide a{font-weight:700;color:#365829;margin:0 4px}

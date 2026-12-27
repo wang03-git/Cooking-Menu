@@ -1,4 +1,4 @@
-import {noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
+import {readShare,noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
 import {insights,ring,soundChoice} from './insights.js'
 import {recipe,similar} from './recipe.js'
 import {compress,upload,encode} from './photo.js'
@@ -38,6 +38,8 @@ function show(html){
   modal.scrollTop=0
 }
 let directImport=new URLSearchParams(location.search).get('import')==='xhs'
+let safariShare=directImport?readShare(location.hash):null
+if(safariShare)window.history.replaceState(null,'',location.pathname+location.search)
 async function refresh(force=false){
   const request=++seq,manage=page==='manage'
   force=force||manage!==state.manage
@@ -80,7 +82,11 @@ async function refresh(force=false){
         directImport=false
         window.history.replaceState(null,'',location.pathname)
       }
-      if(!resume)importer(true)
+      if(safariShare){
+        forgetNote()
+        importer(!safariShare.url,safariShare.url||'',false,safariShare)
+        safariShare=null
+      }else if(!resume)importer(true)
       else importer(false,resume.url,resume.ai,{text:resume.text,warning:'已恢复原笔记，请粘贴正文或选择截图。如之前选过照片，请重新选择。'})
       page=chef?'menu':'manage'
       if(!chef)return refresh(true)
@@ -382,6 +388,11 @@ function importer(link,source='',ai=false,fallback={}){
   const note=link||!!noteUrl(source)
   show(`<h2>${note?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
     <label>小红书分享链接或口令${link?'':'（选填）'}<textarea id="source" name="link" maxlength="16000" ${link?'required':''} placeholder="可粘贴完整分享文案和链接">${esc(source)}</textarea></label>
+    ${note?`<details class="shareGuide"><summary>从已登录的 Safari 分享菜谱</summary>
+      <p>首次使用请<a href="/recipe.shortcut" download="送到瑶瑶小厨.shortcut">下载快捷指令</a>，打开下载文件并添加。按系统提示允许在该网页运行脚本。</p>
+      <p>在 Safari 打开已登录的笔记详情，展开或选中菜谱文字，点「分享 → 送到瑶瑶小厨」。正文会带回小厨供你核对，不会发送登录信息。图片内的文字请用截图导入。</p>
+      </details>`:''}
+    ${fallback.warning&&!source?'<p class="warn">'+esc(fallback.warning)+'</p>':''}
     <div id="noteActions" ${note?'':'hidden'}>
       <p class="noteStatus" role="status">${esc(fallback.warning||'公开笔记可直接生成预览。遇到登录提示时，请在小红书完成验证。')}</p>
       <a id="openNote" target="_blank" rel="noopener noreferrer">去小红书登录 / 验证 ↗</a>
@@ -474,6 +485,9 @@ async function parseForm(form,retry=false){
   try{
     const b=Object.fromEntries(new FormData(form)),link=retry||form.dataset.link==='true'
     const files=link?[]:[...form.elements.gallery.files,...form.elements.camera.files]
+    if(!link&&files.length===0&&b.text.trim()===noteUrl(b.text)){
+      if(b.text.trim())throw Error('正文中只有链接，请分享实际的配料和步骤。')
+    }
     if(retry&&!noteUrl(b.link))throw Error('请先填写小红书链接')
     if(!link&&!files.length&&!b.text.trim()&&noteUrl(b.link))throw Error('请粘贴正文或选择截图。若只想读取链接，请点「仅重试公开链接」。')
     if(!link&&files.length&&!b.ai&&!b.text.trim()&&state.ai)throw Error('识别截图请先勾选「使用 Gemini 识别」，也可以直接填写正文。')
@@ -497,6 +511,10 @@ async function parseForm(form,retry=false){
       }
       const source=result.sourceUrl||b.link
       return importer(false,source,!!b.ai,result)
+    }
+    if(!link&&b.ai&&result.warning?.includes('识别暂时不可用')){
+      msg.textContent='识别暂时不可用，已保留原文和图片。请稍后重试，或取消勾选后按正文分栏。'
+      return
     }
     forgetNote()
     drafts=result.drafts

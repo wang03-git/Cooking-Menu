@@ -3,3 +3,7 @@
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
   Cache-Control: no-cache
+
+/recipe.shortcut
+  Content-Type: application/octet-stream
+  Content-Disposition: attachment; filename="recipe.shortcut"; filename*=UTF-8''%E9%80%81%E5%88%B0%E7%91%B6%E7%91%B6%E5%B0%8F%E5%8E%A8.shortcut
