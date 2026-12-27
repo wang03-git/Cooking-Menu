@@ -2,7 +2,7 @@ import {maxPhotos} from './import-limits.js'
 import {readShare,noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
 import {insights,ring,soundChoice} from './insights.js'
 import {recipe,similar} from './recipe.js'
-import {compress,upload,encode} from './photo.js'
+import {compress,upload,encode,cropDish} from './photo.js?v=dish-cover'
 import {readDraft,saveDraft} from './draft.js'
 import {modes,scenes,spice,portions,avoid} from './options.js'
 const $=s=>document.querySelector(s), modal=$('dialog')
@@ -325,12 +325,25 @@ function detail(d,live){
     ${d.sourceUrl?'<a target="_blank" rel="noopener noreferrer" href="'+esc(d.sourceUrl)+'">查看小红书原文 ↗</a>':''}
     ${live?button('edit:'+d.id,info.missing.length?'补全菜谱':'编辑菜谱','primary'):''}`:d.soldOut?'<mark>今日售罄 · 明天恢复</mark>':button('taste:'+d.id,cart[d.id]?'修改口味':'选口味并加入餐袋','primary')}`)
 }
+function coverChoices(d){
+  if(!state.media||d.id||(!photos.length&&!d.coverUrl))return ''
+  const n=d.coverIndex
+  const caption=d.crop?'已选 · 成品实图裁剪':d.coverUrl?'已选 · 笔记原图':photos[n]?'已选 · 原图 '+(n+1):'未匹配成品图，可手动选择'
+  const option=(value,src,label,checked)=>`<label>
+    <input type="radio" name="pic" value="${value}" data-label="已选 · ${label}" ${checked?'checked':''}>
+    <img src="${esc(src)}" loading="lazy" alt="${label}"><span>${label}</span></label>`
+  return `<div class="coverPick"><b>${caption}</b>
+    <div class="photoChoices">
+    ${d.crop?option('crop',d.crop.preview,'成品实图裁剪',true):''}
+    ${photos.map((p,i)=>option('file:'+i,p.preview,'原图 '+(i+1),!d.crop&&i===n)).join('')}
+    </div><small>${d.cropFailed?'裁剪失败，已保留原图。':''}请核对封面，点击图片可更换。</small></div>`
+}
 function fields(d){
   const field=(k,t,n,area=false)=>`<label>${t}${area?`<textarea name="${k}" maxlength="${n}">${esc(d[k])}</textarea>`:`<input name="${k}" maxlength="${n}" value="${esc(d[k])}" ${k==='time'?'type="number" min="1" max="999"':''} ${k==='desc'?'':'required'}>`}</label>`
   return `${field('name','菜名',30)}<div class="pair"><label>分类<input list="categoryOptions" name="category" maxlength="10" value="${esc(d.category)}" required></label>${field('time','用时（分钟）',3)}</div>
     <label>特色标签（最多 8 个，用逗号分隔）<input name="tags" value="${esc(d.tags?.join('，'))}" placeholder="低脂，快手菜，私房招牌"></label>
-    ${field('desc','简介',80)}封面<div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!d.coverUrl&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
-    ${d.coverUrl?`<label class="original"><input type="radio" name="pic" value="custom" checked>${pic(d)} 保留原封面</label>`:''}
+    ${field('desc','简介',80)}${coverChoices(d)}内置封面<div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!d.coverUrl&&!d.crop&&!(state.media&&photos[d.coverIndex])&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
+    ${d.coverUrl?`<label class="original"><input type="radio" name="pic" value="custom" data-label="已选笔记原图" ${d.crop?'':'checked'}>${pic(d)} ${d.id?'保留原封面':'笔记原图'}</label>`:''}
     ${state.media?'<label>更换为照片<input type="file" accept="image/*" name="photo"></label>':''}
     ${field('ingredients','食材和用量（如 鸡蛋 2 个）',1000,true)}${field('steps','制作步骤（每行一步，注明火候和时间）',5000,true)}
     <p class="warn" role="status"></p>
@@ -361,6 +374,7 @@ async function payload(form,d){
   if(labels.length>8||labels.some(t=>t.length>12))throw Error('标签最多 8 个，每个最多 12 字')
   if(category.trim()==='全部')throw Error('请使用其他分类名称')
   let coverUrl=pic==='custom'?d.coverUrl:''
+  if(pic==='crop'&&!photo?.size)coverUrl=d.crop.url??=await upload(d.crop.blob)
   if(photo?.size)coverUrl=await upload(await compress(photo))
   if(pic?.startsWith('file:')&&!photo?.size){
     const file=photos[Number(pic.split(':')[1])]
@@ -381,6 +395,7 @@ async function saveDish(form){
 }
 let drafts=[],photos=[]
 function clearPhotos(){
+  for(const d of drafts)if(d.crop)URL.revokeObjectURL(d.crop.preview)
   for(const photo of photos)if(photo.preview)URL.revokeObjectURL(photo.preview)
   photos=[]
 }
@@ -527,7 +542,24 @@ async function parseForm(form,retry=false){
     forgetNote()
     for(const photo of photos){photo.preview=URL.createObjectURL(photo.blob);delete photo.data}
     drafts=result.drafts
-    review(result.warning)
+    if(state.media){
+      msg.textContent='正在匹配菜品实图…'
+      for(const d of drafts){
+        if(!modal.open||!form.isConnected)return
+        if(!d.coverBox)continue
+        try{
+          let source=photos[d.coverIndex]?.blob
+          if(!source&&d.coverUrl){
+            const response=await fetch(d.coverUrl)
+            if(response.ok)source=await response.blob()
+          }
+          const blob=source&&await cropDish(source,d.coverBox)
+          if(!modal.open||!form.isConnected)return
+          if(blob)d.crop={blob,preview:URL.createObjectURL(blob)}
+        }catch{d.cropFailed=true}
+      }
+    }
+    if(modal.open&&form.isConnected)review(result.warning)
   }catch(e){msg.textContent=e.message}
   finally{busy=false}
 }
@@ -543,7 +575,6 @@ function review(warning){
     ${drafts.map((d,i)=>`<form class="draft" data-index="${i}">
       <footer><label><input name="include" type="checkbox" checked> 第 ${i+1} 道</label>${button('discard','移除','danger')}</footer>
       <div class="duplicate"></div>${fields({...d,active:!d.missing.length})}
-      <div class="original">${photos.map((photo,n)=>`<label>${state.media?`<input type="radio" name="pic" value="file:${n}" ${n===d.coverIndex?'checked':''}>`:''}<img alt="图片 ${n+1}" src="${photo.preview}" loading="lazy"></label>`).join('')}</div>
       <b class="outcome"></b></form>`).join('')}
     <p id="summary" role="status"></p>${button('saveAll','保存选中菜品','primary')}`)
   for(const form of document.querySelectorAll('.draft')){duplicate(form);validate(form)}
@@ -650,6 +681,13 @@ document.addEventListener('toggle',e=>{
   if(e.target.matches?.('.shopping')&&e.target.isConnected)prepOpen=e.target.open
 },true)
 document.addEventListener('change',e=>{
+  const form=e.target.closest('.draft')
+  if(form&&['pic','photo'].includes(e.target.name)&&form.querySelector('.coverPick')){
+    if(e.target.name==='pic')form.elements.photo.value=''
+    const chosen=form.querySelector('[name=pic]:checked')
+    const caption=form.querySelector('.coverPick b')
+    caption.textContent=form.elements.photo.files.length?'将使用新上传的照片':chosen?.dataset.label||'已选内置封面'
+  }
   if(e.target.matches('[data-prep]')){
     const row=state.shopping[+e.target.dataset.prep]
     if(busy){e.target.checked=row.ready;return}
