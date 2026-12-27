@@ -1,3 +1,4 @@
+import {noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
 import {insights,ring,soundChoice} from './insights.js'
 import {recipe,similar} from './recipe.js'
 import {compress,upload,encode} from './photo.js'
@@ -48,6 +49,7 @@ async function refresh(force=false){
     if(request!==seq)return
     $('#offline').hidden=true
     if(!force&&next.role===state.role&&next.version===state.version&&next.day===state.day)return
+    const resume=state.role===undefined?pendingNote(next.role):null
     if(next.role!==state.role){
       modal.close()
       clearDraft();cat='全部';prepOpen=false
@@ -72,6 +74,10 @@ async function refresh(force=false){
       delete cart[id];delete custom[id];key=null;persist();if(cartOpen()||$('#taste'))modal.close();tell('菜品已售罄或下架，餐袋已更新')
     }
     render()
+    if(resume){
+      importer(false,resume.url,resume.ai,{text:resume.text,warning:'已恢复原笔记，请粘贴正文或选择截图。如之前选过照片，请重新选择。'})
+      if(!chef){page='manage';return refresh(true)}
+    }
     if(cartOpen()&&(changedProfile||wasClosed!==closed()))bag()
   }catch(e){$('#offline').hidden=false;console.error(e)}
 }
@@ -360,27 +366,85 @@ async function saveDish(form){
 }
 let drafts=[],photos=[]
 modal.addEventListener('close',()=>{
-  if(!modal.open){photos=[];drafts=[];editing=null;document.body.append($('#toast'));modal.replaceChildren()}
+  if(!modal.open){awaitingNote=false;forgetNote();photos=[];drafts=[];editing=null;document.body.append($('#toast'));modal.replaceChildren()}
 })
+let awaitingNote=false
 function importer(link,source='',ai=false,fallback={}){
-  show(`<h2>${link?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
-    ${fallback.warning?`<p class="warn" role="status">${esc(fallback.warning)}</p>${fallback.sourceUrl?`<a href="${esc(source)}" target="_blank" rel="noopener noreferrer">打开原笔记查看并截图 ↗</a>`: ''}`:''}
+  awaitingNote=false
+  const note=link||!!noteUrl(source)
+  show(`<h2>${note?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
     <label>小红书分享链接或口令${link?'':'（选填）'}<textarea id="source" name="link" maxlength="16000" ${link?'required':''} placeholder="可粘贴完整分享文案和链接">${esc(source)}</textarea></label>
-    ${link?button('fallback','改用正文或截图','pill'):`<label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="6" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……">${esc(fallback.text)}</textarea></label>
-    <label>相册或截图（最多 5 张）<input type="file" multiple accept="image/*" name="gallery"></label>
-    <label>拍一张<input type="file" accept="image/*" capture="environment" name="camera"></label>`}
+    <div id="noteActions" hidden>
+      <p class="noteStatus" role="status">${esc(fallback.warning||'公开笔记可直接生成预览。遇到登录提示时，请在小红书完成验证。')}</p>
+      <a id="openNote" target="_blank" rel="noopener noreferrer">去小红书登录 / 验证 ↗</a>
+      <small>在原笔记复制正文或截图，再关闭该页或切回瑶瑶小厨。小厨无法读取小红书登录状态。</small>
+    </div>
+    ${link?button('fallback','改用正文或截图','pill'):''}
+    <div id="noteContent" ${link?'hidden':''}>
+      <div class="tools">${button('pasteNote','粘贴正文','pill')}${button('chooseNote','选择截图','pill')}</div>
+      <label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="5" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……">${esc(fallback.text)}</textarea></label>
+      <label>相册或截图（最多 5 张）<input type="file" multiple accept="image/*" name="gallery"></label>
+      <label>拍一张<input type="file" accept="image/*" capture="environment" name="camera"></label>
+    </div>
     ${state.ai?'<label><input type="checkbox" name="ai"> 使用 Gemini 识别，所选图文将发给 Google，免费服务可能用于改进产品。</label>':'<p>Gemini 尚未连接，可按正文分栏或手动补录图片内容。</p>'}
     ${state.media?'':'<small>云端相册尚未连接，保存时使用内置封面。</small>'}
-    <p class="warn" role="status"></p><button class="primary">生成预览</button></form>`)
-  const checkbox=$('#importer [name=ai]')
-  if(checkbox)checkbox.checked=ai
+    <p class="warn" role="status"></p><button class="primary">生成预览</button>
+    ${button('retryNote','仅重试公开链接','pill')}</form>`)
+  const form=$('#importer'),input=form.elements.link
+  if(form.elements.ai)form.elements.ai.checked=ai
+  function syncLink(){
+    const url=noteUrl(input.value)
+    $('#noteActions').hidden=!url
+    $('#openNote').href=url
+    $('[data-act=retryNote]').hidden=!url||form.dataset.link==='true'
+  }
+  input.addEventListener('input',()=>{forgetNote();syncLink()})
+  syncLink()
+  $('#openNote').addEventListener('click',e=>{
+    if(busy||!noteUrl(input.value)){e.preventDefault();return}
+    expandNote()
+    awaitingNote=true
+    rememberNote(state.role,input.value,form.elements.text.value,!!form.elements.ai?.checked)
+  })
 }
-async function parseForm(form){
+function expandNote(){
+  const form=$('#importer')
+  form.dataset.link='false'
+  form.elements.link.required=false
+  $('#noteContent').hidden=false
+  form.querySelector('[data-act=fallback]')?.remove()
+  $('[data-act=retryNote]').hidden=!noteUrl(form.elements.link.value)
+}
+function backToNote(){
+  if(!awaitingNote||document.hidden||!modal.open||!$('#importer'))return
+  awaitingNote=false
+  $('.noteStatus').textContent='继续导入 · 请粘贴笔记正文或选择截图。仅重试链接仍需笔记公开可读。'
+  modal.scrollTop=0
+}
+window.addEventListener('focus',backToNote)
+window.addEventListener('pageshow',backToNote)
+document.addEventListener('visibilitychange',backToNote)
+async function pasteNote(){
+  const field=$('#importer').elements.text
+  try{
+    const raw=(await navigator.clipboard.readText()).trim()
+    if(!field.isConnected)return
+    if(!raw||noteUrl(raw)===raw)throw Error()
+    if(raw.length>12000)return tell('正文过长，请分批粘贴')
+    if(field.value.trim()&&!confirm('用剪贴板内容替换当前正文吗？'))return
+    field.value=raw
+  }catch{tell('请长按正文输入框，选择粘贴')}
+  field.focus()
+}
+async function parseForm(form,retry=false){
   busy=true
   const msg=form.querySelector('p.warn:last-of-type')
   try{
-    const b=Object.fromEntries(new FormData(form)),link=form.dataset.link==='true'
+    const b=Object.fromEntries(new FormData(form)),link=retry||form.dataset.link==='true'
     const files=link?[]:[...form.elements.gallery.files,...form.elements.camera.files]
+    if(retry&&!noteUrl(b.link))throw Error('请先填写小红书链接')
+    if(!link&&!files.length&&!b.text.trim()&&noteUrl(b.link))throw Error('请粘贴正文或选择截图。若只想读取链接，请点「仅重试公开链接」。')
+    if(!link&&files.length&&!b.ai&&!b.text.trim()&&state.ai)throw Error('识别截图请先勾选「使用 Gemini 识别」，也可以直接填写正文。')
     if(files.length>5||(!link&&!files.length&&!b.text.trim()))throw Error('请提供正文或 1–5 张图片')
     msg.textContent='正在整理菜谱…'
     photos=[]
@@ -389,15 +453,20 @@ async function parseForm(form){
       photos.push({blob,data:await encode(blob)})
     }
     const r=await fetch(link?'/dish/parse-link':'/dish/parse-image',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({text:b.text||'',link:b.link,images:photos.map(p=>p.data),ai:!!b.ai})})
+      body:JSON.stringify({text:link?'':b.text||'',link:b.link,images:photos.map(p=>p.data),ai:!!b.ai})})
     if(!r.ok)throw Error(r.status===413?'请分批导入，每批最多 12 道。':'请检查小红书链接和图片格式，或稍后再试')
     const result=await r.json()
     if(!modal.open||!form.isConnected)return
     if(result.fallback){
-      // During rollout an older Worker may only return the warning.
+      if(retry){
+        $('.noteStatus').textContent=result.warning
+        msg.textContent='公开链接仍不可读，已保留你填写的内容。'
+        return
+      }
       const source=result.sourceUrl||b.link
       return importer(false,source,!!b.ai,result)
     }
+    forgetNote()
     drafts=result.drafts
     review(result.warning)
   }catch(e){msg.textContent=e.message}
@@ -493,7 +562,10 @@ document.addEventListener('click',e=>{
         return post('dish/delete',{id:editing.id,revision:editing.revision},()=>tell('菜品已删除'))
       return
     case 'link':case 'import':return importer(a==='link')
-    case 'fallback':return importer(false,$('#source').value,!!$('#importer [name=ai]')?.checked)
+    case 'fallback':return expandNote()
+    case 'chooseNote':return $('#importer').elements.gallery.click()
+    case 'pasteNote':return pasteNote()
+    case 'retryNote':return parseForm($('#importer'),true)
     case 'discard':return e.target.closest('.draft').remove()
     case 'saveAll':return saveAll()
     case 'fav':return post('favorite',{id})
