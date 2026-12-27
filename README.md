@@ -6,6 +6,11 @@
 
 每次完成改动时，同步更新使用说明和本节。最新记录排在最前。
 
+### 2026-12-28 · 同步 V1.9 需求文档与界面预览图
+
+- [需求文档第 12 章](docs/requirements.md)新增点餐首页、主厨工作台和菜品管理的布局规划与三张预览图。应用界面保持原样。
+- 同步任务将内嵌图片单独保存，用相对路径引用，避免图片占用正文的大小限额。4 项同步测试通过，覆盖大文档、图片复用、跳过未变更内容和上传失败保护。
+
 ### 2026-12-27 · 收餐后完成订单与评价（需求 8.3）
 
 - 出餐后双方看到「已做好 · 待收餐」。点餐人确认收餐后显示「已完成」和收餐时间，开放一次评价。提交后双方看到「已完成 · 已评价」。服务端拒绝提前、越权或重复评价。
@@ -199,6 +204,8 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 ## 需求文档与迭代
 
 [Google Docs 原文](https://docs.google.com/document/d/1_Xggpsq69IF6K7dQrD4cOTRcNPD0h_x0yvcl4yCav7g/edit) 单向导出为 [docs/requirements.md](docs/requirements.md)。该文件是源文档的镜像，不在 GitHub 手工编辑。原文中的候选功能、字段示例与当前版本可能存在差别。文档更新不执行代码、不自动部署。
+
+导出的 PNG、JPEG 和 WebP 图片保存在 `docs/requirements-assets/`，同一图片可重复引用。任务先上传新图，再更新正文。图片上传失败时保留原文档，不自动删除历史图片。导出内容最多 800 万字符，每张图片的 Base64 最多 400 万字符，最多支持 16 张不同图片，分离图片后的 Markdown 上限为 900,000 字节。
 
 独立的 yaoyao-doc-sync 定时任务每分钟尝试一次。使用 `npx wrangler@4 deploy -c sync/wrangler.jsonc` 部署，通过下方手机入口配置令牌，或设置该任务专属的 GITHUB_TOKEN 加密变量，令牌仅授予 Cooking-Menu 仓库 Contents 读写权限。不要把令牌放在点餐服务、仓库或 Google 文档里。网页仅提供受设置码保护的配置功能。源文档必须允许凭链接读取。更改权限、导出失败或令牌过期时保留现有副本，可在 Cloudflare 日志查看错误并恢复权限。内容相同跳过提交，更新时校验原文件 SHA。同步为分钟级轮询，受 Google 导出缓存和网络延迟影响。原生评论和修订历史不在 Markdown 内。
 
