@@ -76,3 +76,59 @@ test('an image upload failure leaves the current Markdown untouched',async()=>{
   assert.equal(writes.length,1)
   assert.match(writes[0],/requirements-assets/)
 })
+
+test('large Markdown uses raw comparison and keeps the original revision for writes',async()=>{
+  const page=body+'菜'.repeat(900000)
+  let previous='旧版',writes=0
+  const request=async(url,opts)=>{
+    if(url.startsWith('https://docs.google.com/'))return new Response(page)
+    if(opts.method==='PUT'){
+      const change=JSON.parse(opts.body)
+      assert.equal(change.sha,'old')
+      previous=Buffer.from(change.content,'base64').toString()
+      writes++
+      return Response.json({})
+    }
+    if(opts.headers.Accept==='application/vnd.github.raw+json')return new Response(previous)
+    assert.equal(opts.headers.Accept,'application/vnd.github.object+json')
+    return Response.json({type:'file',encoding:'none',sha:'old',content:''})
+  }
+  assert.equal(await sync('mock',request),'updated')
+  assert.equal(previous,page)
+  assert.equal(await sync('mock',request),'unchanged')
+  assert.equal(writes,1)
+})
+
+test('32 unique images, duplicates and large images sync in bounded batches',async()=>{
+  const images=['A'.repeat(6000000),'B'.repeat(4000000),...Array.from({length:30},(_,i)=>btoa(String(i)))]
+  const page=body+[...images,images[31]].map((data,i)=>'\n[image'+i+']: <data:image/png;base64,'+data+'>').join('')
+  const saved=new Set()
+  let docs=0
+  const request=async(url,opts)=>{
+    if(url.startsWith('https://docs.google.com/'))return new Response(page)
+    const path=new URL(url).pathname
+    const doc=path.endsWith('requirements.md')
+    if(opts.method==='PUT'){
+      if(doc){assert.equal(saved.size,32);docs++}
+      else {assert.ok(!saved.has(path));saved.add(path)}
+      return Response.json({})
+    }
+    if(!doc&&!saved.has(path))return new Response('',{status:404})
+    return Response.json({type:'file',encoding:'base64',sha:'old',content:''})
+  }
+  for(let i=1;i<=4;i++){
+    assert.equal(await sync('mock',request),i<4?'pending images':'updated')
+    assert.equal(saved.size,8*i)
+  }
+  assert.equal(docs,1)
+})
+
+test('over-limit exports do not change GitHub',async()=>{
+  for(const extra of ['a'.repeat(3000001),'a'.repeat(16000001),'\n[image1]: <data:image/png;base64,'+'A'.repeat(8000004)+'>',
+    Array.from({length:33},(_,i)=>'\n[image'+i+']: <data:image/png;base64,'+btoa(String(i))+'>').join('')]){
+    await assert.rejects(sync('mock',async url=>{
+      assert.ok(url.startsWith('https://docs.google.com/'))
+      return new Response(body+extra)
+    }),/too large|limit exceeded/)
+  }
+})

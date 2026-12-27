@@ -6,6 +6,12 @@
 
 每次完成改动时，同步更新使用说明和本节。最新记录排在最前。
 
+### 2026-12-28 · 提高需求文档同步容量
+
+- 将含图导出上限提高到 1,600 万字符，Markdown 正文上限提高到 3 MB，最多支持 32 张不同图片。单张图片的 Base64 上限提高到 800 万字符。
+- 支持读取和比较超过 1 MB 的 GitHub 正文。每轮最多新增 8 张图，其余图片由下一轮继续上传，图片齐全后再更新正文。
+- 7 项本地同步测试通过，覆盖大正文、多轮图片上传、重复图片和超限保护。已发布至 Cloudflare 文档同步服务，仍每分钟检查一次。
+
 ### 2026-12-28 · 同步 V1.9 需求文档与界面预览图
 
 - [需求文档第 12 章](docs/requirements.md)新增点餐首页、主厨工作台和菜品管理的布局规划与三张预览图。应用界面保持原样。
@@ -205,7 +211,7 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 
 [Google Docs 原文](https://docs.google.com/document/d/1_Xggpsq69IF6K7dQrD4cOTRcNPD0h_x0yvcl4yCav7g/edit) 单向导出为 [docs/requirements.md](docs/requirements.md)。该文件是源文档的镜像，不在 GitHub 手工编辑。原文中的候选功能、字段示例与当前版本可能存在差别。文档更新不执行代码、不自动部署。
 
-导出的 PNG、JPEG 和 WebP 图片保存在 `docs/requirements-assets/`，同一图片可重复引用。任务先上传新图，再更新正文。图片上传失败时保留原文档，不自动删除历史图片。导出内容最多 800 万字符，每张图片的 Base64 最多 400 万字符，最多支持 16 张不同图片，分离图片后的 Markdown 上限为 900,000 字节。
+导出的 PNG、JPEG 和 WebP 图片保存在 `docs/requirements-assets/`，同一图片可重复引用。任务先上传新图，再更新正文。图片上传失败时保留原文档，不自动删除历史图片。含图导出最多 1,600 万字符，图片的 Base64 也计入总量。单张图片最多 800 万个 Base64 字符（原图约 6 MB），最多 32 张不同图片。分离图片后，Markdown 正文最多 3,000,000 字节。每轮最多上传 8 张新图，未完成时日志显示 `pending images`，下一轮继续。超限时保留原文档。
 
 独立的 yaoyao-doc-sync 定时任务每分钟尝试一次。使用 `npx wrangler@4 deploy -c sync/wrangler.jsonc` 部署，通过下方手机入口配置令牌，或设置该任务专属的 GITHUB_TOKEN 加密变量，令牌仅授予 Cooking-Menu 仓库 Contents 读写权限。不要把令牌放在点餐服务、仓库或 Google 文档里。网页仅提供受设置码保护的配置功能。源文档必须允许凭链接读取。更改权限、导出失败或令牌过期时保留现有副本，可在 Cloudflare 日志查看错误并恢复权限。内容相同跳过提交，更新时校验原文件 SHA。同步为分钟级轮询，受 Google 导出缓存和网络延迟影响。原生评论和修订历史不在 Markdown 内。
 
