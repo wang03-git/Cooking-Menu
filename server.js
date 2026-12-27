@@ -1,3 +1,4 @@
+import {suggest} from './pantry.js'
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {proxyDishMedia} from './xhs.js'
@@ -119,6 +120,7 @@ const server=createServer(async(req,res)=>{
       check(role,401)
       if(path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link'))
       const s=read()
+      if(path==='/suggest')return send(await suggest(s.menu,b,env))
       const result=change(s,role,path,b)
       db.prepare('UPDATE kitchen SET body=?').run(JSON.stringify(s))
       if(result)return send(result)

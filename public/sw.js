@@ -8,3 +8,11 @@ self.addEventListener('fetch',event=>{
     {headers:{'Content-Type':'text/html;charset=utf-8'}}
   )))
 })
+self.addEventListener('push',event=>{
+  const data=event.data?.json()||{}
+  event.waitUntil(self.registration.showNotification(data.title||'瑶瑶小厨',{body:data.body,icon:'/192.png'}))
+})
+self.addEventListener('notificationclick',event=>{
+  event.notification.close()
+  event.waitUntil(self.clients.openWindow('/?orders=1'))
+})

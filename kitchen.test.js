@@ -168,6 +168,32 @@ async function exercise(url,guest,chef){
   assert.equal(imported.sourceUrl,undefined)
   assert.equal((await fetch(url+'media/proxy?url=https://sns-webpic-qc.xhscdn.com/a.jpg')).status,401)
   assert.equal((await fetch(url+'media/proxy?url=https://evil.com/a.jpg',{headers:{cookie:g}})).status,400)
+  await post('wish',{name:'蒸蛋'},g)
+  await post('wish',{id:1,status:'安排中',revision:0},c)
+  await post('dish/wish',{id:1,revision:1},c)
+  const wish=(await read(g)).wishes[0]
+  assert.ok(wish.dishId)
+  await post('dish/delete',{id:wish.dishId,revision:1},g)
+  await post('dish/restore',{id:wish.dishId,revision:2},c)
+  await post('order',{...request,key:'more15'},g)
+  const main=(await read(c)).orders[0]
+  await post('status',{id:main.id,status:1},c)
+  await post('order/action',{id:main.id,action:'extra',dishId:imported.id,qty:1},g)
+  const extra=(await read(c)).orders[0].extra
+  await post('order/action',{id:main.id,action:'split',request:extra.request},c)
+  const [split,parent]=(await read(g)).orders
+  assert.ok(split.id>parent.id)
+  assert.ok(!parent.extra)
+  await post('order/action',{id:split.id,action:'cancel'},g)
+  await post('buy',{names:['葱花']},g)
+  assert.ok((await read(c)).shopping.some(i=>i.key==='buy:葱花'))
+  if((await read(c)).cloud){
+    await post('notify',{action:'get'},c)
+    await post('cleanup',{},g,403)
+    await post('cleanup',{},c)
+    await post('cleanup',{daily:true},c)
+    await post('cleanup',{daily:false},c)
+  }
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }

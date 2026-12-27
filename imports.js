@@ -135,7 +135,7 @@ export async function parseDrafts(env,b,linkMode){
     if(remoteBytes.has(index)&&env.MEDIA){
       if(!covers[index]){
         const key=crypto.randomUUID()
-        await env.MEDIA.put(key,remoteBytes.get(index),{httpMetadata:{contentType:images[index].inlineData.mimeType}})
+        await env.MEDIA.put(key,remoteBytes.get(index),{customMetadata:{purpose:'recipe-preview'},httpMetadata:{contentType:images[index].inlineData.mimeType}})
         covers[index]='/media/'+key
       }
     }
