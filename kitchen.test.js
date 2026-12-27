@@ -194,6 +194,35 @@ async function exercise(url,guest,chef){
     await post('cleanup',{daily:true},c)
     await post('cleanup',{daily:false},c)
   }
+  const get=(path,cookie)=>fetch(url+path,{headers:{cookie}})
+  for(const path of ['materials','backup']){
+    assert.equal((await get(path,g)).status,403)
+    assert.equal((await get(path,'')).status,401)
+  }
+  const egg=(await (await get('materials',c)).json()).find(p=>p.name==='鸡蛋')
+  const price={...egg,unit:'个',unitPrice:1.5}
+  await post('material',price,g,403)
+  await post('material',price,c)
+  await post('material',price,c,409)
+  await post('inventory',{name:'鸡蛋',unit:'个',qty:1,min:0,revision:0},c)
+  await post('journal',{id:imported.id,text:'私房测试',revision:0},g,403)
+  await post('journal',{id:imported.id,text:'私房测试',revision:0},c)
+  await post('festival',{theme:'生日',ids:[imported.id],title:'生日快乐',revision:0},c)
+  const meals=Array.from({length:21},(_,i)=>i<2?[imported.id]:[])
+  const week={id:21004,meals,revision:0}
+  await post('week',week,g)
+  await post('week',week,c,409)
+  const guestState=await read(g)
+  const priced=guestState.menu.find(d=>d.id===imported.id)
+  assert.equal(priced.cost,'RM3.00')
+  assert.deepEqual(priced.low,['鸡蛋'])
+  assert.equal(guestState.festival.title,'生日快乐')
+  assert.equal((await read(c)).weeks[0].shopping[0].total,4)
+  assert.equal(guestState.studio,undefined)
+  assert.equal(guestState.journal,undefined)
+  assert.ok(!(await (await get('state?manage=1',g)).text()).includes('私房测试'))
+  assert.equal((await (await get('backup',c)).json()).studio.notes[0].text,'私房测试')
+  await post('dish/parse-video',{images:['/9j/'],text:'菜名：米饭',ai:false},g)
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }

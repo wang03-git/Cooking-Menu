@@ -239,3 +239,19 @@ button:disabled{opacity:.55;cursor:default}
 #days i{background:none}
 #days mark{padding:2px;border-radius:10px;background:#f8e475}
 #days small{display:block;font-size:11px}
+
+/* V1.7 */
+.cost:not(:empty){display:block;font-weight:600;color:#6a5925;margin-top:6px}
+.cost:empty{display:none}
+.narrow{margin-top:-7px}
+.narrow button{font-size:13px;padding:6px 12px}
+.branch{flex-wrap:wrap}
+.branch details{width:100%;padding:4px 0 4px 14px}
+.branch summary{cursor:pointer;font-size:14px;color:#52673b;padding:6px}
+#groups .branch details button.pill{font-size:14px;padding:8px 12px}
+.mealgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-bottom:18px}
+.mealgrid b{grid-column:1/-1;font-size:14px;margin-top:7px}
+.mealgrid button{white-space:normal;overflow-wrap:anywhere;border-radius:12px;padding:9px 5px;font-size:13px;min-height:44px;background:#eef7cf}
+.celebrate{display:flex;align-items:center;flex-wrap:wrap;gap:10px;border-radius:18px;background:#fff1ad;padding:14px;margin:10px 0;overflow-wrap:anywhere}
+.theme1{background:#ffe4db}.theme2{background:#ffe0ec}.theme3{background:#ffedb8}
+#prices .line b{overflow-wrap:anywhere}

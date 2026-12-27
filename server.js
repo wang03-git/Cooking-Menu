@@ -1,8 +1,9 @@
+import {privateData} from './studio.js'
 import {suggest} from './pantry.js'
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
 import {proxyDishMedia} from './xhs.js'
-import {change,check,visible} from './kitchen.js'
+import {dictionary,change,check,visible} from './kitchen.js'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
 import {randomUUID,randomBytes,timingSafeEqual,createHash} from 'node:crypto'
@@ -28,7 +29,7 @@ const types={shortcut:'application/octet-stream',html:'text/html',js:'text/javas
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https:; frame-ancestors 'none'; base-uri 'none'")
   function send(data,status=200){
     res.writeHead(status,{'Content-Type':'application/json'})
     res.end(JSON.stringify(data))
@@ -43,6 +44,7 @@ const server=createServer(async(req,res)=>{
     const token=req.headers.cookie?.match(/(?:^|; *)kitty=([a-f0-9]+)/)?.[1]
     const session=sessions.get(token)
     const role=session?.until>Date.now()?session.role:null
+    if(req.method==='GET'&&['/materials','/backup'].includes(path)){check(role==='chef',role?403:401);return send(privateData(read(),role,path))}
     if(req.method==='GET'&&path==='/state'){
       if(!role)return send({demo,role:null})
       const s=read()
@@ -118,7 +120,7 @@ const server=createServer(async(req,res)=>{
       res.setHeader('Set-Cookie','kitty=; Path=/; Max-Age=0')
     }else{
       check(role,401)
-      if(path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link'))
+      if(path==='/dish/parse-video'||path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link',dictionary(read()),path==='/dish/parse-video'))
       const s=read()
       if(path==='/suggest')return send(await suggest(s.menu,b,env))
       const result=change(s,role,path,b)

@@ -1,3 +1,5 @@
+import {studio,updateStudio,present} from './studio.js'
+import {difficulty} from './public/quantities.js'
 import {pinyin} from 'pinyin-pro'
 import {coupons,ratings,wishStates,heat,due} from './public/options.js'
 import {maxPhotos} from './public/import-limits.js'
@@ -36,6 +38,18 @@ function categoryName(value){
   check(name!=='全部')
   return name
 }
+export function dictionary(s){
+  const c=catalog(s)
+  return c.categories.map(name=>({name,children:c.tree?.find(v=>v.name===name)?.children||[]}))
+}
+function register(c,d){
+  if(!c.categories.includes(d.category))c.categories.push(d.category)
+  if(!d.subCategory)return
+  c.tree??=[]
+  let node=c.tree.find(n=>n.name===d.category)
+  if(!node)c.tree.push(node={name:d.category,children:[]})
+  if(!node.children.includes(d.subCategory))node.children.push(d.subCategory)
+}
 function updateCatalog(s,b,role){
   const c=catalog(s)
   check(c.revision===b.revision,409)
@@ -50,11 +64,32 @@ function updateCatalog(s,b,role){
   }
   check(live.every(d=>changes.has(d.category)),412)
   check(Array.isArray(b.ids)&&b.ids.length===live.length&&new Set(b.ids).size===live.length&&live.every(d=>b.ids.includes(d.id)),409)
+  const before=dictionary(s),renames=new Map()
+  const tree=b.categories.map(({from,children},index)=>{
+    const prev=before.find(row=>row.name===from)?.children||[]
+    children??=prev.map(name=>({from:name,name}))
+    check(Array.isArray(children)&&children.length<=100)
+    const map=new Map()
+    const next=children.map(item=>{
+      const name=field(item.name,12)
+      check(name!=='全部')
+      if(item.from!=null){
+        check(prev.includes(item.from)&&!map.has(item.from))
+        map.set(item.from,name)
+      }
+      return name
+    })
+    check(new Set(next).size===next.length)
+    renames.set(from,map)
+    return {name:names[index],children:next}
+  })
+  check(live.every(d=>!d.subCategory||renames.get(d.category).has(d.subCategory)),412)
   for(const d of live){
     const category=changes.get(d.category)
-    if(category!==d.category)Object.assign(d,{category,updatedByRole:role,revision:(d.revision??0)+1})
+    const subCategory=d.subCategory?renames.get(d.category).get(d.subCategory):''
+    if(category!==d.category||subCategory!==(d.subCategory||''))Object.assign(d,{category,subCategory,updatedByRole:role,revision:(d.revision??0)+1})
   }
-  s.catalog={categories:names,ids:b.ids,revision:c.revision+1}
+  s.catalog={categories:names,tree,ids:b.ids,revision:c.revision+1}
 }
 function profile(b,revision){
   const avatar=field(b.avatar??'',64,true)
@@ -122,12 +157,13 @@ function listFor(s){
 }
 export function change(s,role,path,b){
   check(role==='guest'||role==='chef',403)
+  if(['/material','/inventory','/journal','/festival','/week'].includes(path))return updateStudio(s,role,path,b)
   const find=id=>s.menu.find(d=>d.id===id&&!d.deletedAt)
   if(path==='/dish/restore'){
     const d=s.menu.find(row=>row.id===b.id)
     check(d?.deletedAt&&d.revision===b.revision,409)
     const c=catalog(s)
-    if(!c.categories.includes(d.category))c.categories.push(d.category)
+    register(c,d)
     if(c.ids.length)c.ids.push(d.id)
     c.revision++
     delete d.deletedAt
@@ -238,13 +274,18 @@ export function change(s,role,path,b){
     check(Array.isArray(tags)&&tags.length<=8)
     const dish={heat:choice(b.heat??old?.heat,heat),tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??s.menu.length+1,revision,name:field(b.name,30),category:categoryName(b.category),
       desc:field(b.desc??'',80,true),time:b.time,pic:b.pic,ingredients,steps,active:b.active,
-      ...info,coverUrl,images,videoUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu']),sourceUrl,
+      ...info,coverUrl,images,videoUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu','video']),sourceUrl,
       createdByRole:old?.createdByRole??(old?'chef':role),updatedByRole:role}
-    if(!c.categories.includes(dish.category))c.categories.push(dish.category)
+    dish.subCategory=field(b.subCategory??(old?.category===dish.category?old.subCategory??'':''),12,true)
+    check(dish.subCategory!=='全部')
+    dish.difficulty=choice(b.difficulty??old?.difficulty,difficulty)
+    dish.help=field(b.help??old?.help??'',100,true)
+    register(c,dish)
     if(!old&&c.ids.length)c.ids.unshift(dish.id)
-    if(!old||old.category!==dish.category)c.revision++
+    if(!old||old.category!==dish.category||old.subCategory!==dish.subCategory)c.revision++
     if(old)Object.assign(old,dish)
     else s.menu.unshift(dish)
+    studio(s)
     s.version++
     return {ok:true,id:dish.id,recipeStatus:info.recipeStatus}
   }
@@ -330,6 +371,8 @@ export function visible(s,role,manage=false){
   if(role==='chef'||manage)s.trash=s.menu.filter(d=>d.deletedAt).map(({name,id,revision,pic,coverUrl})=>({name,id,revision,pic,coverUrl}))
   s.menu=s.menu.filter(d=>!d.deletedAt)
   const c=catalog(s)
+  c.tree=dictionary(s)
+  present(s,role)
   const ranks=new Map(c.ids.map((id,i)=>[id,i]))
   if(ranks.size)s.menu.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity))
   s.day=kitchenDay()
@@ -343,7 +386,7 @@ export function visible(s,role,manage=false){
   }
   s.profile=s.profiles?.[role]??{nickname:role==='chef'?'大厨':'宝贝',avatar:'',avoid:[],diet:'',allergies:'',revision:0}
   delete s.profiles
-  if(role==='guest'&&!manage)s.catalog={categories:c.categories.filter(name=>s.menu.some(d=>d.active&&d.category===name))}
+  if(role==='guest'&&!manage)s.catalog={tree:c.tree.map(t=>({...t,children:t.children.filter(n=>s.menu.some(d=>d.active&&d.category===t.name&&d.subCategory===n))})).filter(t=>t.children.length),categories:c.categories.filter(name=>s.menu.some(d=>d.active&&d.category===name))}
   if(role==='chef'||manage){
     for(const d of s.menu)if(!d.recipeStatus)Object.assign(d,recipe(d))
   }
