@@ -1,3 +1,4 @@
+import {maxPhotos,maxEncodedPhoto} from './public/import-limits.js'
 import {recipe} from './public/recipe.js'
 export const mediaPath=/^\/media\/[a-f0-9-]{36}$/
 export function safeLink(value,images=false){
@@ -61,7 +62,7 @@ async function recognize(env,text,images){
   const properties=Object.fromEntries(['name','category','desc','ingredients','steps','time','cover'].map(k=>[k,{type:['time','cover'].includes(k)?'integer':'string'}]))
   const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
     method:'POST',headers:{'x-goog-api-key':env.GEMINI_API_KEY,'content-type':'application/json'},signal:AbortSignal.timeout(45000),
-    body:JSON.stringify({contents:[{parts:[{text:prompt+text},...images.map(inline)]}],generationConfig:{
+    body:JSON.stringify({contents:[{parts:[{text:prompt+text},...images]}],generationConfig:{
       responseMimeType:'application/json',responseJsonSchema:{type:'array',items:{type:'object',properties,required:Object.keys(properties)}}}})
   })
   if(!r.ok)throw 502
@@ -90,17 +91,20 @@ function shareBody(value){
     .trim().slice(0,12000)
 }
 export async function parseDrafts(env,b,linkMode){
-  if(typeof b.text!=='string'||b.text.length>12000||!Array.isArray(b.images)||b.images.length>5)throw 400
+  if(typeof b.text!=='string'||b.text.length>12000||!Array.isArray(b.images)||b.images.length>maxPhotos)throw 400
   let text=b.text.trim()
   if(typeof (b.link??'')!=='string'||(b.link?.length??0)>16000)throw 400
   const link=(b.link||'').match(/https?:\/\/[^\s，。！、）)】"<>]+/i)?.[0]?.replace(/^http:/i,'https:')||''
   if((linkMode&&!link)||(link&&(!safeLink(link)||link.length>2048)))throw 400
   const images=b.images.map(data=>{
-    if(typeof data!=='string'||data.length>1400000)throw 413
-    const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0))
-    imageType(bytes)
-    return bytes
+    if(typeof data!=='string'||data.length>maxEncodedPhoto)throw 413
+    // Forward the original base64 to Gemini without re-encoding ten photos.
+    let decoded
+    try{decoded=atob(data)}catch{throw 400}
+    const mimeType=imageType(Uint8Array.from(decoded.slice(0,12),c=>c.charCodeAt(0)))
+    return {inlineData:{mimeType,data}}
   })
+  const remoteBytes=new Map()
   let warning='',rows,remote=[]
   if(linkMode){
     try{
@@ -119,9 +123,9 @@ export async function parseDrafts(env,b,linkMode){
   }
   if(!text&&!images.length)throw 400
   if(env.GEMINI_API_KEY&&b.ai===true){
-    const files=await Promise.allSettled(remote.map(url=>download(url,true)))
+    const files=await Promise.allSettled(remote.slice(0,maxPhotos-images.length).map(url=>download(url,true)))
     for(const f of files)if(f.status==='fulfilled'){
-      try{imageType(f.value);images.push(f.value)}catch{}
+      try{images.push(inline(f.value));remoteBytes.set(images.length-1,f.value)}catch{}
     }
     try{rows=await recognize(env,text,images)}
     catch{warning+='识别暂时不可用，已切换为正文分栏，请手动核对。'}
@@ -134,10 +138,10 @@ export async function parseDrafts(env,b,linkMode){
   for(const row of rows){
     const str=k=>typeof row[k]==='string'?row[k].trim():''
     let index=Number.isInteger(row.cover)?row.cover-1:-1
-    if(index>=b.images.length&&images[index]&&env.MEDIA){
+    if(remoteBytes.has(index)&&env.MEDIA){
       if(!covers[index]){
         const key=crypto.randomUUID()
-        await env.MEDIA.put(key,images[index],{httpMetadata:{contentType:imageType(images[index])}})
+        await env.MEDIA.put(key,remoteBytes.get(index),{httpMetadata:{contentType:images[index].inlineData.mimeType}})
         covers[index]='/media/'+key
       }
     }

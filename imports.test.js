@@ -66,3 +66,17 @@ test('RedNote international redirect, restricted notes and pasted recipes',async
   assert.equal(pasted.drafts[0].steps,'蒸熟')
   assert.equal(pasted.drafts[0].recipeStatus,'complete')
 })
+
+test('all ten photos reach recognition in order, including the last cover candidate',async t=>{
+  const images=Array.from({length:10},(_,i)=>Buffer.from([255,216,255,i]).toString('base64'))
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    const parts=JSON.parse(opts.body).contents[0].parts.slice(1)
+    assert.deepEqual(parts.map(p=>p.inlineData.data),images)
+    const text=JSON.stringify([{name:'蒸蛋',cover:10}])
+    return Response.json({candidates:[{content:{parts:[{text}]}}]})
+  })
+  const data={images,text:'',ai:true}
+  const result=await parseDrafts({GEMINI_API_KEY:'mock'},data,false)
+  assert.equal(result.drafts[0].coverIndex,9)
+  await assert.rejects(parseDrafts({}, {...data,images:[...images,images[0]]},false),e=>e===400)
+})
