@@ -37,6 +37,7 @@ function show(html){
   if(modal.querySelector('[list=categoryOptions]'))modal.insertAdjacentHTML('beforeend','<datalist id="categoryOptions">'+(state.catalog?.categories||[]).map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>')
   modal.scrollTop=0
 }
+let directImport=new URLSearchParams(location.search).get('import')==='xhs'
 async function refresh(force=false){
   const request=++seq,manage=page==='manage'
   force=force||manage!==state.manage
@@ -49,7 +50,7 @@ async function refresh(force=false){
     if(request!==seq)return
     $('#offline').hidden=true
     if(!force&&next.role===state.role&&next.version===state.version&&next.day===state.day)return
-    const resume=state.role===undefined?pendingNote(next.role):null
+    const resume=!state.role&&next.role?pendingNote(next.role):null
     if(next.role!==state.role){
       modal.close()
       clearDraft();cat='全部';prepOpen=false
@@ -74,9 +75,16 @@ async function refresh(force=false){
       delete cart[id];delete custom[id];key=null;persist();if(cartOpen()||$('#taste'))modal.close();tell('菜品已售罄或下架，餐袋已更新')
     }
     render()
-    if(resume){
-      importer(false,resume.url,resume.ai,{text:resume.text,warning:'已恢复原笔记，请粘贴正文或选择截图。如之前选过照片，请重新选择。'})
-      if(!chef){page='manage';return refresh(true)}
+    if(resume||(directImport&&next.role)){
+      if(directImport){
+        directImport=false
+        window.history.replaceState(null,'',location.pathname)
+      }
+      if(!resume)importer(true)
+      else importer(false,resume.url,resume.ai,{text:resume.text,warning:'已恢复原笔记，请粘贴正文或选择截图。如之前选过照片，请重新选择。'})
+      page=chef?'menu':'manage'
+      if(!chef)return refresh(true)
+      render()
     }
     if(cartOpen()&&(changedProfile||wasClosed!==closed()))bag()
   }catch(e){$('#offline').hidden=false;console.error(e)}
@@ -374,10 +382,11 @@ function importer(link,source='',ai=false,fallback={}){
   const note=link||!!noteUrl(source)
   show(`<h2>${note?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
     <label>小红书分享链接或口令${link?'':'（选填）'}<textarea id="source" name="link" maxlength="16000" ${link?'required':''} placeholder="可粘贴完整分享文案和链接">${esc(source)}</textarea></label>
-    <div id="noteActions" hidden>
+    <div id="noteActions" ${note?'':'hidden'}>
       <p class="noteStatus" role="status">${esc(fallback.warning||'公开笔记可直接生成预览。遇到登录提示时，请在小红书完成验证。')}</p>
       <a id="openNote" target="_blank" rel="noopener noreferrer">去小红书登录 / 验证 ↗</a>
-      <small>在原笔记复制正文或截图，再关闭该页或切回瑶瑶小厨。小厨无法读取小红书登录状态。</small>
+      <a id="sameTab" target="_self" rel="noreferrer">在当前页验证，完成后点返回</a>
+      <small>请在小红书完成验证后复制正文或截图。返回时保留原链接，小厨无法读取小红书登录状态。</small>
     </div>
     ${link?button('fallback','改用正文或截图','pill'):''}
     <div id="noteContent" ${link?'hidden':''}>
@@ -394,17 +403,40 @@ function importer(link,source='',ai=false,fallback={}){
   if(form.elements.ai)form.elements.ai.checked=ai
   function syncLink(){
     const url=noteUrl(input.value)
-    $('#noteActions').hidden=!url
-    $('#openNote').href=url
+    $('#noteActions').hidden=!note&&!url
+    for(const el of form.querySelectorAll('#noteActions a')){
+      if(url)el.href=url
+      else el.removeAttribute('href')
+      el.setAttribute('aria-disabled',String(!url))
+    }
     $('[data-act=retryNote]').hidden=!url||form.dataset.link==='true'
   }
-  input.addEventListener('input',()=>{forgetNote();syncLink()})
+  input.addEventListener('input',()=>{
+    forgetNote()
+    syncLink()
+    $('.noteStatus').textContent=noteUrl(input.value)?'可直接生成预览，或打开原笔记完成验证。':'请粘贴小红书或 RedNote 分享链接。'
+  })
+  input.addEventListener('change',syncLink)
   syncLink()
-  $('#openNote').addEventListener('click',e=>{
-    if(busy||!noteUrl(input.value)){e.preventDefault();return}
+  for(const el of form.querySelectorAll('#noteActions a'))el.addEventListener('click',e=>{
+    syncLink()
+    if(busy||!noteUrl(input.value)){
+      e.preventDefault()
+      if(!busy){input.focus();tell('请先粘贴有效的小红书分享链接')}
+      return
+    }
+    if(el.id==='sameTab'&&(form.elements.gallery.files.length||form.elements.camera.files.length)){
+      e.preventDefault()
+      return tell('已选图片，请使用上方新页面验证以保留文件')
+    }
     expandNote()
     awaitingNote=true
-    rememberNote(state.role,input.value,form.elements.text.value,!!form.elements.ai?.checked)
+    const saved=rememberNote(state.role,input.value,form.elements.text.value,!!form.elements.ai?.checked)
+    if(!saved&&el.id==='sameTab'){
+      e.preventDefault()
+      awaitingNote=false
+      tell('当前浏览器无法暂存，请改用上方新页面验证')
+    }
   })
 }
 function expandNote(){
@@ -552,7 +584,7 @@ document.addEventListener('click',e=>{
       <button class="primary">确认接单</button></form>`)
     case 'received':case 'cook':return post('phase',{id,phase:a==='received'?'received':'cooking'})
     case 'switch':return post('login',{role:chef?'guest':'chef'})
-    case 'logout':return post('logout',{},()=>{if(!chef){clearDraft();persist()}})
+    case 'logout':forgetNote();return post('logout',{},()=>{if(!chef){clearDraft();persist()}})
     case 'detail':if(!d)return tell('菜品已更新');return detail(d,true)
     case 'recipe':return detail(state.orders.find(o=>o.id===id).items[+y],false)
     case 'status':return post('status',{id,status:+y})
