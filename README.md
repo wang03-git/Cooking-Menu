@@ -6,6 +6,12 @@
 
 每次完成改动时，同步更新使用说明和本节。最新记录排在最前。
 
+### 2026-12-27 · 从 Safari 分享已打开的菜谱
+
+- 新增签名快捷指令「送到瑶瑶小厨」。在 Safari 登录并打开笔记后，可主动分享选中的菜谱文字或页面可见正文。导入时直接使用这段正文，不再让小厨服务器重新访问受限笔记。
+- 页面先展示正文供核对，勾选 Gemini 并生成预览后才会把正文发给 Google。小厨不保存小红书账号凭据，无法保证永久免验证。
+- 已发布到 Cloudflare，校验了下载文件、14 项自动化测试及线上 Gemini 测试正文解析。尚未在真实 iPhone 安装测试。
+
 ### 2026-12-27 · 小红书导入直达与当前页验证
 
 - 新增[小红书导入直达入口](https://wtwcym.hellokitty-kitchen.workers.dev/?import=xhs)。登录小厨后自动进入导入框，验证入口常驻，粘贴有效链接后即可使用。
@@ -90,7 +96,7 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 
 ## 测试
 
-执行 `node --test note-return.test.js features.test.js kitchen.test.js imports.test.js sync/worker.test.js`，使用临时数据库验证双角色权限、收藏、下单去重、下架、菜谱快照和订单进度。
+执行 `node --test share.test.js note-return.test.js features.test.js kitchen.test.js imports.test.js sync/worker.test.js`，使用临时数据库验证双角色权限、收藏、下单去重、下架、菜谱快照和订单进度。
 
 ## Cloudflare 免费套餐与 iPhone 安装
 
@@ -127,6 +133,14 @@ docker run -d --name kitty-kitchen --restart unless-stopped \
 ### 手机配置同步令牌
 
 同步 Worker 的独立设置页为 https://yaoyao-doc-sync.hellokitty-kitchen.workers.dev/ 。设置码只在有效期内可用，一旦保存就无法覆盖。禁止分享带有设置码的二维码。输入令牌后会先向 GitHub 验证仓库文档读取权限，验证成功才写入独立的 SyncVault。令牌使用 AES-GCM 加密，密钥保存在 Cloudflare 的 VAULT_KEY Secret。保留该密钥和现有 Durable Object 绑定，切勿重新生成密钥覆盖现有密文。SETUP_HASH 和 SETUP_UNTIL 分别设置一次性设置码的 SHA-256 摘要（Base64）和截止时间（毫秒时间戳）。若已配置直接托管的 GITHUB_TOKEN，定时同步会优先使用它并锁定手机入口。首次写入 GitHub 是否成功应在文档变更后核对提交记录。
+
+## 在 iPhone 上分享已登录的笔记
+
+1. 每部手机用 Safari [下载签名快捷指令](https://wtwcym.hellokitty-kitchen.workers.dev/recipe.shortcut)，在下载列表打开文件，查看并添加「送到瑶瑶小厨」。按 [Apple 的网页脚本指南](https://support.apple.com/en-asia/guide/shortcuts/apdb71a01d93/ios) 开启允许运行脚本。
+2. 在 Safari 打开小红书或 RedNote 的笔记详情页，按平台要求登录并展开菜谱。建议先选中配料和步骤，点击 Safari 工具栏的「分享 → 送到瑶瑶小厨」。未选中文字时尝试读取页面显示的笔记正文。仅支持 Safari 网页，不能在小红书原生 App 直接运行。
+3. 回到小厨后核对正文，按需勾选 Gemini，点击「生成预览」。如果 Safari 首次访问小厨，需要先登录小厨。图片内的配方请使用截图识别。正文超过 12000 字时请分段选择。
+4. 快捷指令仅向固定的小厨地址传递文字和去掉查询参数的来源地址。文字通过网址片段交给页面，页面读取后立即清除片段。请勿转发包含原文的临时网址。部分笔记的原链接去掉分享参数后可能无法重新打开。
+5. 可查看 [快捷指令脚本](shortcuts/share.js) 和 [macOS 构建脚本](shortcuts/build.py)。更新脚本后运行 `python3 shortcuts/build.py` 重新签名，手机需重新下载安装。
 
 ## 小红书要求验证时如何继续
 
