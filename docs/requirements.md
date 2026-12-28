@@ -5,7 +5,7 @@
 | 项目 | 内容 |
 | :---- | :---- |
 | 文档名称 | 瑶瑶小厨 · Cooking for You（Web / PWA \+ App）功能需求文档（FRD） |
-| 当前版本 | V2.0 |
+| 当前版本 | V2.1 |
 | 更新日期 | 2026-12-28 |
 | 适用端 | Web 端 \+ PWA（iOS Safari / Android 主屏幕网页 App），后续可扩展原生 App |
 | 核心角色 | 点餐人（宝贝 / guest，账号 cym）、制作人（大厨 / chef，账号 wtw） |
@@ -26,6 +26,7 @@
 | V1.8 | 2026-12-27 | 同步 Cooking Menu 最新代码提交（d049b17、15afedc、513799d、7d3a431）：V1.5 双人点餐与制作能力（搜索/筛选/抽菜、清冰箱配菜、心愿单、回收站、取消/拒单/加菜/催单、步骤计时、出餐实拍与评价/复点、干饭日历/勋章/趣味券、可选 Web Push/Bark 推送及 R2 临时预览图清理）、V1.7 进阶功能（一周食谱排期、冰箱库存台账、餐袋搭配提醒、菜谱难度与协作步骤、份量倍数换算、主厨私房笔记、视频识别导入、物料价格单与参考成本估算、限定菜单、JSON/Markdown 备份导出）、小红书图文/视频直读与 /media/proxy 分段代理，以及 CHF-04 九大类 36 子类配置与批量分类全部标记为【已实现】并对齐真实接口（含 32 项自动化测试通过及未真机验证说明）；并补齐 8.3 收餐完成与一次性评价流程（提交 630a60c / 18218fe，33 项自动化测试通过），将 7.2 锁屏推送、8.3 生命周期状态机及残留规划标注统一对齐为【已实现】。 | 同步实现 |
 | V1.9 | 2026-12-27 | 基于现有 public/style.css 与 public/app.js 完成移动端布局痛点诊断，新增第 12 章「界面视觉与交互布局优化方案（V1.9 规划）」，并内嵌点餐人首页、大厨工作台及菜品管理与智能导入三张高保真预制图，明确首屏减负、工具分层、两级分类主次重构、订单 4 步进度条及非支付参考成本文案规范。 | UI 优化规划 |
 | V2.0 | 2026-12-28 | 同步 Cooking Menu 最新提交（88315f5、b804bf5、df8790e、81c9623）：(1) 第 12 章 V1.9 三页界面改版全部落地（新增 public/layout.css），点餐首页收起大横幅、设 4 快捷入口、底栏统一为「菜单/收藏/订单/日历」、餐袋紧贴底栏并统一「查看餐袋」；大厨底栏为「接单台/菜品/备料/统计」，设 2×2 待办卡与「厨房管理」4 宫格、订单 4 步进度条（待接单→制作中→待收餐→待评价/已评价）；双方菜品管理支持状态筛选（全部/已上架/草稿/售罄）与直接上下架开关（校验版本与菜谱完整性、保留当日售罄记录）。(2) yaoyao-doc-sync 升级含图同步与大容量支持：内嵌 PNG/JPEG/WebP 导出至 docs/requirements-assets/，导出上限 1,600 万字符、正文 3 MB、最多 32 张不同图（单图 Base64 上限 800 万字符）、每轮最多上传 8 张新图且支持 \>1 MB 正文比对。(3) 39 项自动化测试通过（含 320/375/390/1280px Chrome 宽度校验及双手机模拟同步下单至评价），已部署原 Cloudflare 服务。 | 同步实现 |
+| V2.1 | 2026-12-28 | 修正 V2.0 文档内部一致性（9.1/9.3/9.4 章节状态与 R2 清理口径、8.1/8.2 与四步状态机关系、第 3 章大厨回复评价标注、9.3 39 项测试与 320/375/390/1280px 校验说明），并新增第 13 章「V2.1 优化与扩展功能代码改造规范（待开发）」，细化 12 项优化与扩展需求的改动文件、接口契约、数据结构、边界条件与验收标准，供直接对照需求文档修改代码落地。永久排除项（真实货币支付与清结算、外卖骑手配送定位、多商户入驻平台机制）保持不变。 | 规范完善/新增规划 |
 
 # **2\. 项目概述**
 
@@ -72,7 +73,7 @@
 | 图片识别 / 小红书链接批量导入 | 支持（已实现） | 支持（已实现） | 【已实现】 | 双端均可使用；Gemini 识别、R2 私有存储、单次最多 12 道批量导入与分级兜底 |
 | 视频识别自动填补菜品 | 支持（已实现） | 支持（已实现） | 【已实现】 | 双方支持本地 MP4/MOV/WebM（限 3 分钟/50 MB 带音轨）及 CORS HTTPS 直链（仅抽帧）；浏览器端抽 10 帧且原视频不上传 R2，勾选同意后经 Gemini 解析 |
 | 食材备料清单自动汇总 | 不支持 | 支持 | 【已实现】 | 自动合并同名同单位食材用量，支持制作人勾选已备齐并复制待采购清单 |
-| 评价、晒图与口味偏好标记 | 支持 | 查看/回复 | 【已实现】 | 大厨可上传出餐实拍图，点餐人可用表情/短评反馈并支持复点 |
+| 评价、晒图与口味偏好标记 | 支持 | 查看/回复 | 【已实现】 | 大厨可上传出餐实拍图，点餐人确认收餐后可一次性表情/短评反馈并复点；大厨查看【已实现】，回复评价【V2.1 规划，见 13.7】 |
 | 提报"心愿单/想吃新菜" | 支持 | 接纳/驳回 | 【已实现】 | 点餐人提报心愿，大厨处理后可一键转为菜品草稿 |
 | 数据统计与偏好看板 | 简化版 | 完整版 | 【已实现】 | 含用餐统计、干饭日历（按月）、纪念卡（常点菜/场景）与主厨勋章 |
 | 物料价格单与成品参考价预估 | 仅查看参考成本（已实现） | 支持维护价格与单位（已实现） | 【已实现】 | 点餐人仅看参考成本（非支付结算）；制作人独享维护单价/币种（RM/¥）/基准量/单位，访问受 403 权限保护 |
@@ -286,6 +287,8 @@
 | 0: 待接单 | 接单并开始制作 (POST /status) | 制作人 (chef) | 1: 制作中 | 状态严格从 0 推进到 1；并发冲突校验 |
 | 1: 制作中 | 做好啦 (POST /status) | 制作人 (chef) | 2: 已做好 | 状态严格从 1 推进到 2；终态不可逆 |
 
+注：数据库持久化字段 order.status 沿用 0/1/2 以兼容历史订单与统计口径，前端展示与完整生命周期已按 8.3 节四步进度（待接单 → 制作中 → 待收餐 → 待评价 / 已评价）执行。
+
 ## **8.3 完整生命周期状态机（V1.8 已实现）**
 
 7. **待接单（0）**：点餐人可主动取消订单，制作人可拒单（填原因）或直接接单 / 勾选先备菜（填预计出餐分钟数 eta）。  
@@ -296,7 +299,7 @@
 
 # **9\. 核心数据实体、接口与技术存储选型**
 
-## **9.1 真实全量接口清单（API · V1.4 已实现）**
+## **9.1 真实全量接口清单（API · V2.0 已实现）**
 
 * **GET /state?v={version}\&role={role}\&manage={0\|1}\&day={YYYY-MM-DD}**：全量状态轮询接口。新增 day 参数（用于判定跨日售罄恢复），未变更且未跨日返回 204；变更返回 {v, dishes, orders, favorites, user, kitchen, prep, caps, profile, catalog}。根据 visible(s, role, manage) 规则脱敏数据。  
 * **POST /login**：入参 {user, pass}。校验通过后写入会话 Cookie，返回当前用户角色与状态。  
@@ -342,15 +345,17 @@
 ## **9.3 推荐服务选项与存储方案（V1.3 定型）**
 
 * **结构化业务数据存储**：**保留现有 Cloudflare SQLite Durable Object（Kitchen）**——零迁移成本、单对象强事务一致性、与现有 worker.js 架构完全契合。数据库仅存文本/结构化 JSON 元数据，**绝不直接存储图片二进制或 Base64 字符串**。  
-* **图片与成品图对象存储（已落地配置）**：**Cloudflare R2 存储桶 yaoyao-kitchen-media**——通过 wrangler.r2.jsonc 配置绑定变量 MEDIA，出站流量永久免费，用于保存自定义菜品封面、图片识别原图。取消导入或删除菜品时暂不自动物理清理 R2 中已写入的文件以简化运维。客户端统一预压缩为 WebP（长边 ≤1280px，体积 ≤1.04 MB），服务端校验魔数与 ≤1.5 MB 上限；内置 0–8.webp 继续保留作为默认回退封面。  
+* **图片与成品图对象存储（已落地配置）**：**Cloudflare R2 存储桶 yaoyao-kitchen-media**——通过 wrangler.r2.jsonc 配置绑定变量 MEDIA，出站流量永久免费，用于保存自定义菜品封面、图片识别原图。带 customMetadata.purpose='recipe-preview' 标记、超过 24 小时且未被任何活跃/软删除菜品或订单快照引用的临时预览图，支持通过 POST /cleanup 手动或开启每日自动清理（默认关闭）；无标记历史图片保留；导出备份不含 R2 媒体二进制，迁移或全量备份时需同步备份 yaoyao-kitchen-media 桶。客户端统一预压缩为 WebP（长边 ≤1280px，体积 ≤1.04 MB），服务端校验魔数与 ≤1.5 MB 上限；内置 0–8.webp 继续保留作为默认回退封面。  
 * **图片与文本多模态识别服务（已落地配置）**：**Gemini API（Google AI Studio）**——代码当前默认调用模型为 **gemini-3.1-flash-lite**（支持通过环境变量 GEMINI\_MODEL 覆盖）。通过 responseJsonSchema 强约束输出最多 12 道菜 JSON 数组。系统设置严格隐私保障：仅在用户显式勾选同意后才发送图文数据；无 Key 或请求失败时自动降级为本地文本分栏解析。  
 * **小红书链接解析方案（分级兜底，免第三方爬虫 SaaS）**：  
   * **主通道**：由 Cloudflare Worker 服务端尝试跟随短链重定向并抓取页面 HTML meta / 图文开放数据，将正文与图片送入 Gemini API 进行多模态抽取与菜品拆分。  
   * **兜底通道**：当小红书触发高频反爬、登录墙拦截或笔记链接失效时，流程绝不阻断，前端一键无缝切换为「**粘贴分享正文文本 \+ 上传截图**」，继续走同一套 Gemini API 多模态解析逻辑，确保 100% 可用且无须付费采购第三方商业爬虫接口。  
 * **Google Docs 需求文档自动同步服务（yaoyao-doc-sync 已实现落地）**：独立部署 Cloudflare Worker（sync/worker.js、sync/mobile.js、sync/page.js、sync/wrangler.jsonc），每分钟定时轮询导出本 Google Docs 源文档并单向提交同步至 GitHub 仓库 docs/requirements.md（内容相同跳过提交，更新时严格校验原文件 SHA）。配置入口支持移动端访问（https\://yaoyao-doc-sync.hellokitty-kitchen.workers.dev/），采用一次性安全设置码（SETUP\_HASH \+ SETUP\_UNTIL）验证管理员身份与仓库写权限后，将密钥以 AES-GCM（VAULT\_KEY）安全加密持久化存储在独立的 SyncVault Durable Object 中。导出的 PNG、JPEG 和 WebP 图片自动保存在仓库 docs/requirements-assets/ 并以相对路径引用（先传新图再更新正文，失败保留原文档，不自动删除历史图片）；含图导出上限提高至 1,600 万字符，Markdown 正文上限 3,000,000 字节（3 MB），最多支持 32 张不同图片（单张图片 Base64 上限 800 万字符，原图约 6 MB）；支持读取与比对超过 1 MB 的 GitHub 正文；每轮最多新增上传 8 张新图（未完成时日志提示 pending images 并由下一轮续传）；7 项本地同步测试通过，已部署至 Cloudflare 文档同步服务（仍每分钟检查一次）。  
-* **全流程自动化测试覆盖与真机验证现状（已落地）**：npm test 已完整覆盖 39 项自动化测试（含 features.test.js、kitchen.test.js 等，覆盖本地 Cloudflare 双账号流程及两个手机尺寸 Chrome 窗口验证下单至评价的同步），全面覆盖各核心与扩展功能。已用 Chrome 检查 320、375、390 和 1280px 宽度的菜单及两个模拟手机窗口走通下单至评价流程；代码已发布至原 Cloudflare 服务并核对主入口 8 份前端资源与双账号登录（线上未创建测试订单，暂未用 iPhone 真机验证，也暂未实测锁屏送达、外部视频直链及真实 Gemini 视频/配菜调用与线上预览图删除）。
+* **全流程自动化测试覆盖与真机验证现状（已落地）**：npm test 已完整覆盖 39 项自动化测试（含 features.test.js、kitchen.test.js 等，覆盖本地 Cloudflare 双账号流程及两个手机尺寸 Chrome 窗口验证下单至评价的同步），全面覆盖各核心与扩展功能。已用 Chrome 检查 320、375、390 和 1280px 宽度的菜单及两个模拟手机窗口走通下单至评价流程；代码已发布至原 Cloudflare 服务并核对主入口 8 份前端资源与双账号登录；尚未在真实 iPhone 上完成 6 项真机验证（详见 13.12）。
 
-## **9.4 后续扩展数据实体规划（规划中）**
+## **9.4 扩展数据实体现状与 V2.1 规划**
+
+注：本节中的 Review、Wishlist、Notification、MaterialPrice、POST /dish/parse-video 与 catalog.categories 树形结构均已于 V1.8 落地（【已实现】），OptionTemplate 仍为候选规划；V2.1 新增实体字段与规划接口统一见第 13 章。
 
 * **OptionTemplate（定制选项组）**：选项组 ID、名称（如辣度/分量/忌口/加料）、单选/多选标识、具体选项明细。  
 * **Review（评价与反馈）**：评价 ID、订单 ID、菜品 ID、评分、口味标签、文字内容、晒图列表、主厨回复。  
@@ -369,7 +374,9 @@
 * **跨端兼容**：Web 端适配主流桌面及手机浏览器（Chrome / Safari / Edge）；App 端适配常见 iOS 与 Android 屏幕尺寸与安全区。  
 * **易用性与情绪价值**：界面风格温馨清晰，重点信息（忌口、辣度、预约时间、催单）采用醒目高亮；高频操作（点餐加购、接单、推进状态）控制在 1–2 次点击内完成。  
 * **隐私与安全**：所有接口需校验登录态与空间归属权限，防止非本空间用户越权访问私密数据与照片；支持定期导出或备份菜谱与订单记录。  
-* **可扩展性**：数据结构预留虚拟积分（如亲亲券/爱心币）、多菜谱模板、外部菜谱链接导入与 AI 智能推荐扩展字段，便于后续迭代。
+* **可扩展性**：数据结构预留虚拟积分（如亲亲券/爱心币）、多菜谱模板、外部菜谱链接导入与 AI 智能推荐扩展字段，便于后续迭代。  
+* **免费额度与同步运维**：定期关注 Cloudflare Workers Free 每日请求量、Durable Object 写入次数与 R2 存储桶容量；yaoyao-doc-sync 同步异常时通过 Cloudflare 日志排查 pending images、导出超限或 GitHub 令牌状态。  
+* **发版质量门禁**：每次迭代按 13.12 节执行自动化测试、多宽度布局核对、线上资源比对与真机验收清单。
 
 # **11\. 后续迭代与待确认需求池（V1.5 规划清单）**
 
@@ -461,6 +468,119 @@
 * **点餐人端交互落地**：底栏为「菜单 / 收藏 / 订单 / 日历」，点单行公告看全文，点搜索框右侧图标筛选用时和辣度，餐袋浮条统一文案「查看餐袋」，带星号参考成本仅计算已定价部分（绝不涉及支付）。  
 * **制作人端交互落地**：底栏为「接单台 / 菜品 / 备料 / 统计」，点状态按钮切换营业与打烊，点公告设置备菜中或编辑公告；价格单、库存、限定与备份收拢至接单台「厨房管理」；待备料显示未勾选条目数，低库存统计余量不高于提醒值的条目；订单 4 步进度支持「待接单 → 制作中 → 待收餐 → 待评价 / 已评价」。  
 * **双端菜品管理交互落地**：点餐人点菜单右上角四格图标、大厨点底栏「菜品」进入；支持按「全部 / 已上架 / 草稿 / 售罄」筛选并直接切换上下架开关（校验 revision 版本与上架所需菜谱完整性，保留当日售罄记录）；关掉开关会持续下架，仅当天停售请点「标售罄」。
+
+# **13\. V2.1 优化与扩展功能代码改造规范（待开发）**
+
+## **13.0 范围与改造原则**
+
+* **永久排除边界不变**：严禁引入真实货币支付与清结算、外卖骑手配送定位、多商户入驻平台机制；所有参考成本仅用于内部物料估算，文案保持「参考成本约 ¥XX / RM XX」与「查看餐袋」。  
+* **沿用现有底座**：持久化继续使用 Cloudflare SQLite Durable Object（records(kind, id, body)）、写接口强制 Origin \=== url.origin CSRF 校验与 revision 乐观锁、角色一律由服务端会话派生、数据输出继续遵循 visible(s, role, manage) 隐私脱敏（点餐人绝不返回主厨私房笔记 journal 与物料单价）。
+
+## **13.1 V2.1 改造总览与优先级**
+
+| 优先级 | 编号 | 功能 / 优化项 | 主要改动文件 | 依赖与风险 |
+| :---- | :---- | :---- | :---- | :---- |
+| P1 | V21-01 | 库存 ↔ 备料 ↔ 价格单联动 | kitchen.js、worker.js、server.js、public/app.js、public/workbench.js | 需保证按单扣库存幂等（deductedAt 防重复扣减） |
+| P1 | V21-02 | 多菜并做时间线（厨房统筹） | public/timeline.js（新增）、public/app.js、public/layout.css | 纯前端派生，无数据库结构变更 |
+| P1 | V21-03 | 口味记忆与智能预选 | public/app.js、public/options.js | 仅读取点餐人可见订单评价与定制记录，禁读 journal |
+| P1 | V21-04 | 待补全与待定价工作台角标 | kitchen.js、public/app.js、public/layout.css | 复用现有 recipeStatus 与待定价筛选口径 |
+| P1 | V21-05 | 双人投票定菜单 | kitchen.js、worker.js、server.js、public/app.js | 新增 records kind='vote'，写入复用 POST /week |
+| P1 | V21-06 | 大厨评价回复与复盘 | kitchen.js、worker.js、server.js、public/app.js | 扩展 order.review 字段，兼容旧版无回复记录 |
+| P2 | V21-07 | 纪念日自动提醒与限定换肤 | kitchen.js、worker.js、public/app.js | 统一按 UTC+8（吉隆坡/中国）计算距今剩余天数 |
+| P2 | V21-08 | 干饭月度/年度长图海报导出 | public/insights.js、public/app.js | 纯前端 Canvas 渲染，不依赖外部 CDN |
+| P2 | V21-09 | 备份恢复与演练（POST /restore） | kitchen.js、worker.js、server.js、public/studio.js | 路由放宽请求体上限至 5 MB，强制 dryRun 预览 |
+| P2 | V21-10 | 深链快捷入口扩展 | public/app.js | 沿用现有 ?import=xhs 启动路由与角色鉴权 |
+| P3 | V21-11 | public/app.js 模块化拆分 | public/views/\*、public/app.js、public/sw.js、worker.js | 纯重构，必须同步更新 sw.js 缓存列表与上线资源核对 |
+| P1 | V21-12 | 发版与 iPhone 真机验收清单 | README.md（发版时同步勾选） | 补齐 6 项真机实测与线上资源检查 |
+
+## **13.2 库存 ↔ 备料 ↔ 价格单联动（V21-01）**
+
+* **改动文件**：kitchen.js、worker.js、server.js、public/app.js、public/workbench.js。  
+* **接口契约**：  
+  * 新增 POST /inventory/deduct（仅 chef，非 chef 返回 403）：入参 { orderId: string, items: \[{ name: string, amount: number, unit: string }\], revision: number }。服务端检查 order.status \=== 2 且 order.inventoryDeductedAt 为空，匹配同名且单位兼容（沿用 quantities.js 换算逻辑）的库存项，余量下限钳制为 0，写入 order.inventoryDeductedAt \= Date.now() 并递增 revision；重复提交返回 409。  
+  * 复用 POST /buy：在库存列表中对余量 ≤ 提醒值或为 0 的条目显示「加入采购」按钮，点击后写入备料采购清单。  
+  * GET /state 新增可选轻量计数对象 counts：{ pendingMaterials（仅 chef 返回）, incompleteDishes, lowStock（仅 chef 返回） }。  
+* **前端交互**：大厨点击「做好啦」后弹出非阻断确认条「按本单用量扣减库存（可跳过）」，列出预匹配扣减项供勾选；菜品详情（chef 视角）若存在未定价配料，显示「去补定价」直达按钮并跳转至接单台 → 厨房管理 → 价格单?filter=pending\&dish={dishId}。  
+* **边界与验收**：无匹配库存或单位不兼容项明确标出并跳过扣减，绝不报错阻塞出餐；点餐人请求 POST /inventory/deduct 返回 403；单笔订单最多扣减一次；库存余量不为负数。
+
+## **13.3 多菜并做时间线（厨房统筹模式，V21-02）**
+
+* **改动文件**：新增 public/timeline.js，调整 public/app.js（大厨接单台订单卡片/备料页入口）与 public/layout.css。  
+* **数据来源与算法**：纯前端计算，无后端结构变更。取当前制作中（或待接单勾选）的订单菜品列表，每道菜读取 time（总耗时）与 stepsList\[\].durationMin。若存在预约时间 readyAt 则按 readyAt 倒推，否则以最长菜品耗时 Tmax 为基准倒推：  
+  * 阶段 1（前置备菜）：无 durationMin 或含“切/洗/腌/泡/焯”关键字的步骤，排在最前；  
+  * 阶段 2（长耗时/炖煮）：durationMin ≥ 15 分钟的步骤靠前启动；  
+  * 阶段 3（快炒/出锅）：≤ 10 分钟或收尾步骤对齐终点 Tmax。  
+* **交互与验收**：以竖向时间轴展示相对时间（如「T-30m 开始炖汤」「T-10m 炒青菜」），每条带分钟数的步骤保留「一键倒计时」；旧菜无 stepsList 时退化为按整菜 time 倒推提醒「现在开始做 XX」。
+
+## **13.4 口味记忆与智能预选（V21-03）**
+
+* **改动文件**：public/app.js、public/options.js。  
+* **隐私与规则**：严格仅从点餐人（guest）可见的历史 orders 中提取同一 dishId 最近 1 次已评价或已完成订单的 review.tag 与 custom 定制字段；禁止读取主厨私房笔记 journal。  
+* **映射规则**：最近评价含「下次少辣」且当前菜品原辣度大于「微辣」时，加购自动预选「微辣」或降一级辣度；否则保留点餐人档案 defaultHates 与上次 custom 偏好。  
+* **交互与验收**：加购后在餐袋该菜品下方展示轻提示条「上次反馈少辣，已按微辣预选 · 改回原味」；点击「改回原味」立即恢复并记住本次覆盖，不自动修改菜谱本身。
+
+## **13.5 工作台与菜品管理「待补全」角标（V21-04）**
+
+* **改动文件**：kitchen.js（在 GET /state 返回 counts）、public/app.js、public/layout.css。  
+* **统计口径**：incompleteDishes 统计未软删除（deletedAt 为空）且 recipeStatus \!== 'complete' 的菜品总数（双方可见）；pendingMaterials 统计物料价格单中 unitPrice 为空的条目总数（仅 chef 可见）。  
+* **交互与验收**：菜品管理「草稿」Tab 与大厨接单台「价格单」宫格右上角展示轻量数字徽标（0 时隐藏）；点击角标直接进入对应筛选视图（?filter=incomplete 或价格单「待定价」筛选）。
+
+## **13.6 双人投票定菜单（V21-05）**
+
+* **改动文件**：kitchen.js、worker.js、server.js、public/app.js。  
+* **存储结构**：复用 records 表，kind \= 'vote'，id \= 'week:{YYYY-WW}'，body JSON 为 { weekKey, guest: { dishIds: \[\], updatedAt }, chef: { dishIds: \[\], updatedAt }, reveal: boolean, revision }。  
+* **接口契约**：  
+  * 新增 GET /vote?week={YYYY-WW}（双端登录可用）：若 reveal \=== false 且另一方已投而自己未投，则隐藏对方具体 dishIds，仅返回 partnerVoted: true。  
+  * 新增 POST /vote（双端登录可用）：入参 { weekKey, dishIds: string\[\]（最多 3 个上架且未删除菜品 ID）, revision }。服务端按会话角色写入 guest 或 chef 分支，校验 revision 乐观锁（冲突返回 409）。  
+* **交互与验收**：入口放在「一周食谱」顶部「本周投票」；双方各投完后自动 reveal 并高亮共同选中的交集菜品；点击「一键写入一周食谱」引导选择排期餐位并复用 POST /week 保存。
+
+## **13.7 大厨评价回复与复盘（V21-06）**
+
+* **改动文件**：kitchen.js、worker.js、server.js、public/app.js。  
+* **数据结构扩展**：在现有 order.review 对象上向后兼容新增可选字段 reply（string，≤120 字）、repliedAt（number 时间戳）、repliedByRole（'chef'）。历史订单无这些字段时正常展示。  
+* **接口契约**：新增 POST /review/reply（仅 chef，guest 调用返回 403）：入参 { orderId: string, reply: string, syncJournal?: boolean, revision: number }。服务端校验 order.review 已存在（否则返回 409）、reply 去除首尾空白后长度 1–120 字、更新 repliedAt 与 revision；若 syncJournal \=== true，按菜品追加一条带日期标记的私房笔记（不向 guest 暴露 journal）。  
+* **验收标准**：未评价订单拒绝回复（409）；回复保存后双方在订单卡片均可见；点餐人仅看到回复正文，绝看不到同步写入的 journal。
+
+## **13.8 纪念日自动提醒与限定皮肤引导（V21-07）**
+
+* **改动文件**：kitchen.js、worker.js、public/app.js。  
+* **数据结构扩展**：在 kitchen 配置中新增可选数组 milestones：\[{ id, label（≤16 字）, month（1-12）, day（1-31）, repeat: 'yearly' \| 'once', year? }\]，复用 POST /kitchen 或 POST /festival 保存，带 revision 校验。  
+* **计算与提醒规则**：按 UTC+8（吉隆坡/中国）计算当前日期到最近一个纪念日的天数差；当 0 ≤ 天数差 ≤ 3 且当前 festival.mode \=== 'daily' 时，在大厨接单台顶部显示可关闭横幅「还有 X 天是{label}，要开启限定菜单吗？」并附「一键开启」按钮（调用现有 POST /festival）。  
+* **验收标准**：跨年日期（如 12 月 30 日看 1 月 1 日）计算正确；当次关闭提醒写入本地当日标记不反复弹窗；不影响日常点餐。
+
+## **13.9 干饭月度/年度长图海报导出（V21-08）**
+
+* **改动文件**：public/insights.js、public/app.js。  
+* **工程方案**：纯前端 HTML5 Canvas（1080 × 1920 px）本地绘制，严禁引入外部 CDN 字体或图片，使用已加载本地字体与同源内置插画（0.webp–8.webp / kitty.webp）。  
+* **海报内容**：统计周期标题（按月 YYYY-MM 或按年 YYYY）、累计完成订单数、Top 5 常点菜品、高频用餐场景、已点亮主厨勋章，以及（存在已定价菜品时）非支付参考成本趋势；底部固定标注署名 "Made with love by WTW for CYM ♡" 与「非支付金额，仅供记录」。  
+* **验收标准**：导出生成 PNG 后在 iOS Safari / 桌面 Chrome 可正常下载或唤起系统分享保存相册；无任何外链资源加载导致 Canvas 污染报错。
+
+## **13.10 备份恢复与演练（POST /restore，V21-09）**
+
+* **改动文件**：kitchen.js、worker.js、server.js、public/studio.js。  
+* **接口契约**：新增 POST /restore（仅 chef，guest 返回 403；该路由单独放宽 JSON 请求体上限至 5 MB，其余路由保持原上限）。入参 { backup: object, mode: 'merge' \| 'replace', dryRun?: boolean（默认 true）, confirm?: boolean }。  
+  * dryRun \=== true：仅校验备份 schema、版本、菜品/订单/价格单/库存/排期字段完整性，返回差异预览 { added, updated, skipped, invalid }，不写数据库。  
+  * dryRun \=== false：必须显式传入 confirm \=== true（否则返回 422），在单事务内执行合并或替换，严禁清空 sessions 与 failures 表，严禁物理删除 R2 图片对象。  
+* **前端与验收**：在「厨房管理 → 备份」页增加「导入恢复」入口，固定两步走（先传文件看差异预览 → 再勾选确认执行恢复），并在界面醒目提示「恢复仅覆盖结构化数据，R2 媒体文件需单独在 yaoyao-kitchen-media 桶同步」。
+
+## **13.11 深链快捷入口与 public/app.js 模块拆分（V21-10 & V21-11）**
+
+* **深链路由（V21-10）**：沿用现有 ?import=xhs 解析逻辑，扩展支持：  
+  * ?tab=menu\|favorites\|orders\|calendar\|week\|wish\|manage\|materials\|inventory\|prep\|stats  
+  * ?action=random\|clear-fridge  
+  * 若点餐人访问大厨专属 tab（materials、inventory、prep、stats），前端自动回退至 menu 并提示「该页面仅限大厨使用」，不泄露数据。  
+* **模块拆分路线（V21-11）**：将当前约 86 KB 的 public/app.js 按职责渐进拆分为 ES Module（不引入构建打包器）：public/views/menu.js、public/views/orders.js、public/views/manage.js、public/views/import.js、public/views/chef.js、public/state.js。每次拆分必须同步更新 public/sw.js 预缓存清单与上线资源核对表，并确保 39+ 项自动化测试全部通过。
+
+## **13.12 发版与 iPhone 真机验收清单（V21-12）**
+
+每次修改代码并部署至 Cloudflare 后，逐项核对以下清单并在 README 更新日志留痕：
+
+12. 自动化测试：运行 TEST\_LOCAL\_WORKER=1 node \--env-file=.dev.vars \--test \*.test.js sync/worker.test.js，确认全部用例通过（当前基线 39 项）。  
+13. 多宽度浏览器回归：在 Chrome 检查 320、375、390 与 1280 px 宽度下点餐首页、大厨接单台与菜品管理页无横向溢出与底栏遮挡。  
+14. 双端模拟同步：两个手机尺寸窗口走通下单 → 接单/备菜 → 做好 → 确认收餐 → 评价（含 V2.1 上线后的回复与扣库存提示）。  
+15. 线上资源与登录核对：确认主入口 https\://wtwcym.hellokitty-kitchen.workers.dev 静态资源与本地一致，双账号（cym / wtw）登录与权限隔离正常。  
+16. iPhone 真机 6 项重点实测：Web Push / Bark 锁屏送达、菜品与分类拖动排序手势、前台新单提示音、Safari 快捷指令「送到瑶瑶小厨」安装与分享、截图裁剪精度、外部 CORS HTTPS 视频直链与真实 Gemini 视频识别。  
+17. 运维状态核对：检查 R2 临时预览图清理任务状态、Cloudflare 免费额度用量及 yaoyao-doc-sync 分钟级同步无连续报错日志。
 
 [image1]: requirements-assets/4909599a0295b1100427a42220a20592ce0e3e30780f035a918d5a5d6f7769de.png
 
