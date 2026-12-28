@@ -29,7 +29,7 @@ export function privateData(s,role,path){
   assert(role==='chef',403)
   const t=studio(s)
   if(path==='/materials')return t.prices
-  return {exportedAt:new Date().toISOString(),menu:s.menu,orders:s.orders,catalog:s.catalog,studio:t}
+  return {version:2,exportedAt:new Date().toISOString(),menu:s.menu,orders:s.orders,catalog:s.catalog,studio:t}
 }
 export function updateStudio(s,role,path,b){
   assert(role==='chef'||path==='/week',403)
@@ -77,6 +77,8 @@ export function present(s,role){
     Object.assign(d,{cost,pending:missing.length,low})
     if(role==='chef')d.unpriced=missing
   }
+  s.counts={incompleteDishes:s.menu.filter(d=>(d.recipeStatus||recipe(d).recipeStatus)!=='complete').length}
+  if(role==='chef')Object.assign(s.counts,{pendingMaterials:t.prices.filter(p=>p.unitPrice==null).length,lowStock:t.stock.filter(p=>p.qty<=p.min).length})
   const dishes=new Map(s.menu.filter(d=>d.active).map(d=>[d.id,d]))
   s.weeks=t.weeks.map(w=>{
     const meals=w.meals.map(ids=>ids.filter(id=>dishes.has(id)))

@@ -1,3 +1,4 @@
+import {milestones,cooperate} from './cooperation.js'
 import {studio,updateStudio,present} from './studio.js'
 import {difficulty,presets} from './public/quantities.js'
 import {pinyin} from 'pinyin-pro'
@@ -9,6 +10,7 @@ import {normalizeMediaUrl} from './xhs.js'
 import {modes,scenes,spice,portions,avoid} from './public/options.js'
 import {shopping} from './prep.js'
 
+const nextId=rows=>rows.reduce((n,r)=>Math.max(n,r.id),0)+1
 function choice(value,list){
   if(value===undefined)return list[0]
   check(list.includes(value))
@@ -158,7 +160,7 @@ function orderAction(s,role,b){
         o.items.push(o.extra)
       }
       if(b.action==='split'){
-        s.orders.unshift({id:s.orders.length+1,key:'extra-'+o.extra.request,guest:o.guest,items:[o.extra],
+        s.orders.unshift({id:nextId(s.orders),key:'extra-'+o.extra.request,guest:o.guest,items:[o.extra],
           note:'来自订单 #'+o.id,scene:o.scene,date:now,status:0})
       }
       o.extraResult={merge:'已合并加菜',split:'已另立订单 #'+s.orders[0].id,decline:'本次无法加菜'}[b.action]
@@ -180,6 +182,7 @@ function listFor(s){
 }
 export function change(s,role,path,b){
   check(role==='guest'||role==='chef',403)
+  if(['/vote','/inventory/deduct','/review/reply'].includes(path))return cooperate(s,role,path,b)
   if(['/material','/inventory','/journal','/festival','/week'].includes(path))return updateStudio(s,role,path,b)
   const find=id=>s.menu.find(d=>d.id===id&&!d.deletedAt)
   if(path==='/dish/restore'){
@@ -304,7 +307,7 @@ export function change(s,role,path,b){
     check(!videoUrl||safeLink(videoUrl,true))
     const tags=b.tags??old?.tags??[]
     check(Array.isArray(tags)&&tags.length<=8)
-    const dish={heat:choice(b.heat??old?.heat,heat),tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??s.menu.length+1,revision,name:field(b.name,30),category:categoryName(b.category),
+    const dish={heat:choice(b.heat??old?.heat,heat),tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??nextId(s.menu),revision,name:field(b.name,30),category:categoryName(b.category),
       desc:field(b.desc??'',80,true),time:b.time,pic:b.pic,ingredients,steps,active:b.active,
       ...info,coverUrl,images,videoUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu','video']),sourceUrl,
       createdByRole:old?.createdByRole??(old?'chef':role),updatedByRole:role}
@@ -343,7 +346,7 @@ export function change(s,role,path,b){
     })
     const coupon=field(b.coupon??'',20,true)
     check(!coupon||coupons.includes(coupon))
-    s.orders.unshift({coupon,guest:guest&&{nickname:guest.nickname,diet:guest.diet,allergies:guest.allergies},id:s.orders.length+1,key,items,scheduled,scene,note:field(b.note,200,true),date:Date.now(),status:0})
+    s.orders.unshift({coupon,guest:guest&&{nickname:guest.nickname,diet:guest.diet,allergies:guest.allergies},id:nextId(s.orders),key,items,scheduled,scene,note:field(b.note,200,true),date:Date.now(),status:0})
   }else if(path==='/order/action'){
     orderAction(s,role,b)
   }else if(path==='/phase'){
@@ -367,7 +370,7 @@ export function change(s,role,path,b){
     check(role==='chef',403)
     if(path==='/kitchen'){
       check(b.revision===(s.kitchen?.revision??0),409)
-      s.kitchen={mode:choice(b.mode,modes),announcement:field(b.announcement,120,true),revision:b.revision+1}
+      s.kitchen={milestones:milestones(b.milestones??s.kitchen?.milestones??[]),mode:choice(b.mode,modes),announcement:field(b.announcement,120,true),revision:b.revision+1}
     }else if(path==='/prep'){
       check(typeof b.ready==='boolean')
       check(listFor(s).some(i=>i.key===b.key),409)
@@ -392,6 +395,10 @@ export function change(s,role,path,b){
       order.status++
     }else throw 404
   }
+  if(['/status','/phase','/order/action'].includes(path)){
+    const order=s.orders.find(o=>o.id===b.id)
+    order.revision=(order.revision??0)+1
+  }
   if(path==='/order'||path==='/status'||path==='/order/action'){
     const keys=new Set(listFor(s).map(i=>i.key))
     s.prepared=(s.prepared||[]).filter(k=>keys.has(k))
@@ -400,12 +407,20 @@ export function change(s,role,path,b){
 }
 
 export function visible(s,role,manage=false){
+  delete s.votes
   if(role==='chef'||manage)s.trash=s.menu.filter(d=>d.deletedAt).map(({name,id,revision,pic,coverUrl})=>({name,id,revision,pic,coverUrl}))
   s.menu=s.menu.filter(d=>!d.deletedAt)
   const c=catalog(s)
   c.tree=dictionary(s)
   present(s,role)
-  for(const order of s.orders)order.phase=orderPhase(order)
+  for(const order of s.orders){
+    order.phase=orderPhase(order)
+    order.revision??=0
+    if(role==='guest'){
+      delete order.inventoryDeductedAt
+      if(order.review){delete order.review.repliedAt;delete order.review.repliedByRole}
+    }
+  }
   const ranks=new Map(c.ids.map((id,i)=>[id,i]))
   if(ranks.size)s.menu.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity))
   s.day=kitchenDay()

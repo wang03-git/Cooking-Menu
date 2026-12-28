@@ -1,3 +1,5 @@
+import {readVote} from './cooperation.js'
+import {prepareRestore} from './restore.js'
 import {privateData} from './studio.js'
 import {suggest} from './pantry.js'
 import {notify,pushEvent,pushSettings,clean} from './cloud.js'
@@ -9,7 +11,7 @@ import {accountRole} from './accounts.js'
 import menu from './menu.js'
 import {dictionary,change, check, visible, kitchenDay} from './kitchen.js'
 
-const paths=new Set(['/materials','/backup','/inventory','/material','/festival','/journal','/week','/dish/parse-video','/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/availability','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
+const paths=new Set(['/vote','/inventory/deduct','/review/reply','/restore','/materials','/backup','/inventory','/material','/festival','/journal','/week','/dish/parse-video','/dish/wish','/notify','/cleanup','/suggest','/wish','/buy','/dish/restore','/order/action','/phase','/profile','/catalog','/dish/availability','/dish/stock','/dish/delete','/dish/batch','/dish/parse-image','/dish/parse-link','/media/upload','/media/proxy','/state','/login','/logout','/favorite','/order','/dish','/status','/kitchen','/prep'])
 const respond=(body,status=200,cookie)=>Response.json(body,{status,headers:{
   'Cache-Control':'private, no-store',...(cookie?{'Set-Cookie':cookie}:{})
 }})
@@ -48,7 +50,7 @@ export class Kitchen extends DurableObject {
   read(meta){
     const list=(kind,order)=>this.sql.exec('SELECT body FROM records WHERE kind=? ORDER BY id '+order,kind).toArray().map(row=>JSON.parse(row.body))
     const dishes=list('dish','ASC')
-    return {...meta,catalog:list('catalog','ASC')[0],menu:[...dishes.slice(menu.length).reverse(),...dishes.slice(0,menu.length)],orders:list('order','DESC')}
+    return {...meta,votes:list('vote','ASC'),catalog:list('catalog','ASC')[0],menu:[...dishes.slice(menu.length).reverse(),...dishes.slice(0,menu.length)],orders:list('order','DESC')}
   }
   async login(b){
     const passwords={guest:this.env.GUEST_PASSWORD,chef:this.env.CHEF_PASSWORD}
@@ -90,7 +92,7 @@ export class Kitchen extends DurableObject {
       let b
       if(req.method==='POST'&&path!=='/media/upload'){
         check(req.headers.get('Content-Type')==='application/json',403)
-        check(Number(req.headers.get('Content-Length')??Infinity)<=(path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)
+        check(Number(req.headers.get('Content-Length')??Infinity)<=(path==='/restore'?5000000:path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)
         b=await req.json()
         check(b&&typeof b==='object')
         if(path==='/login')return await this.login(b)
@@ -99,6 +101,7 @@ export class Kitchen extends DurableObject {
           return respond({ok:true},200,cookie('',0))
         }
       }
+      if(req.method==='GET'&&path==='/vote')return respond(readVote(this.read(this.meta()),role,url.searchParams.get('week')))
       if(req.method==='GET'&&['/materials','/backup'].includes(path)){check(role==='chef',role?403:401);return respond(privateData(this.read(this.meta()),role,path))}
       if(req.method==='GET'&&path==='/state'){
         if(!role)return respond({role:null})
@@ -162,12 +165,21 @@ export class Kitchen extends DurableObject {
         }))
       }
       if(path==='/suggest')return respond(await suggest(this.read(this.meta()).menu,b,this.env))
+      const restore=path==='/restore'?await prepareRestore(role,token,b):null
       let result,event
       // All reads and writes below are synchronous within one object.
       this.ctx.storage.transactionSync(()=>{
         const meta=this.meta(),s=this.read(meta)
-        result=change(s,role,path,b)
+        result=restore?restore(s):change(s,role,path,b)
         if(s.version===meta.version)return
+        if(restore){
+          this.sql.exec("DELETE FROM records WHERE kind IN ('dish','order','catalog')")
+          for(const d of s.menu)this.put('dish',d)
+          for(const o of s.orders)this.put('order',o)
+          if(s.catalog)this.put('catalog',{...s.catalog,id:1})
+        }
+        if(path==='/vote')this.put('vote',s.votes.find(v=>v.weekKey===b.weekKey))
+        if(path==='/review/reply'||path==='/inventory/deduct')this.put('order',s.orders.find(o=>o.id===Number(b.orderId)))
         for(const row of [result].flat())if(row?.ok)this.put('dish',s.menu.find(d=>d.id===row.id))
         if(path==='/catalog')for(const dish of s.menu)this.put('dish',dish)
         if(s.catalog&&(path==='/catalog'||path.startsWith('/dish')))this.put('catalog',{...s.catalog,id:1})

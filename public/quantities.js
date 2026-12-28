@@ -21,7 +21,7 @@ export function scaled(list,factor){
     return name+' '+v.split(/([-~到])/).map(part).join('')+unit
   }).join('\n')
 }
-function metric(unit){
+export function metric(unit){
   const u=unit.toLowerCase()
   if(['公斤','千克','kg','斤','克','g'].includes(u))return ['g',u==='斤'?500:['克','g'].includes(u)?1:1000]
   if(['升','l','毫升','ml'].includes(u))return ['ml',['升','l'].includes(u)?1000:1]
@@ -111,4 +111,13 @@ export const presets={
     "周末仪式感",
     "约会/纪念日限定"
   ]
+}
+
+export function deductionRows(order,stock){
+  return summarize(order.items).map(i=>{
+    const item=stock.find(v=>v.id===normalize(i.name))
+    const [unit,f]=metric(item?.unit||'')
+    const reason=!item?'库存未登记':i.unknown?'用量不明':unit!==i.unit?'单位不兼容':''
+    return {name:i.name,unit:item?.unit,amount:reason?0:Number((i.total/f).toFixed(8)),reason}
+  })
 }

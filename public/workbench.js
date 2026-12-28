@@ -1,3 +1,5 @@
+import {weekKey} from './state.js'
+import {restoreView} from './studio.js'
 import {events,normalize} from './quantities.js'
 const date=day=>new Date(day*86400000).toISOString().slice(0,10)
 const units=['克','g','kg','斤','ml','L','个','颗','勺','份','瓶','袋']
@@ -23,20 +25,27 @@ export function workbench({state,esc,show,post,tell,select,modal}){
     if(!r.ok)throw Error('读取失败，请重新登录')
     return r.json()
   }
-  let prices=[],query='',status='全部'
+  let prices=[],query='',status='全部',scope=null
+  function pending(id){
+    status='待定价'
+    scope=state.menu.find(d=>d.id===id)?.unpriced?.map(normalize)
+    show('<h2>正在读取待定价物料…</h2>')
+    return materials()
+  }
   async function materials(){
     prices=await get('materials')
     if(!modal.open)return
-    show(`<h2>物料价格单</h2><p>仅估算原料成本。单位不同且无法换算时保留待定。</p>
+    show(`<h2>物料价格单</h2>${scope?action('allPrices','显示所有物料'):''}<p>仅估算原料成本。单位不同且无法换算时保留待定。</p>
       <div class="pair">${input('search','搜索物料',query)}${select('status','定价状态',['全部','待定价','已定价'],status)}</div><div id="prices"></div>`)
     function list(){
       query=$('[name=search]').value
       status=$('[name=status]').value
       $('#prices').innerHTML=prices.map((p,i)=>{
+        if(scope&&!scope.includes(p.id)&&!scope.includes(normalize(p.name)))return ''
         const priced=p.unitPrice!=null
         if(!normalize(p.name+p.id).includes(normalize(query))||status!=='全部'&&priced!==(status==='已定价'))return ''
         return `<div class="line"><b>${esc(p.name)}</b>${action('price:'+i,priced?p.currency+p.unitPrice+' / '+p.baseQty+p.unit:'待定价 · '+p.unit)}</div>`
-      }).join('')||'<p>没有匹配的物料</p>'
+      }).join('')||'<p>没有匹配的物料，请核对是否已定价或需要调整单位</p>'
     }
     $('[name=search]').oninput=list
     $('[name=status]').onchange=list
@@ -59,7 +68,7 @@ export function workbench({state,esc,show,post,tell,select,modal}){
       <datalist id="ingredients">${[...new Set(state.menu.flatMap(d=>d.ingredientsList.map(i=>i.name)))].map(n=>'<option>'+esc(n)+'</option>').join('')}</datalist>
       <div class="pair">${num('qty','余量',p.qty)}${unit(p.unit||'克')}</div>
       ${num('min','提醒值',p.min??0)}${submit('保存库存')}</form>${unitList}
-      <div class="tools">${state.stock.map((v,i)=>action('stock:'+i,(v.qty<=v.min?'⚠ ':'')+v.name+' '+v.qty+v.unit)).join('')}</div>`)
+      <div class="tools">${state.stock.map((v,i)=>action('stock:'+i,(v.qty<=v.min?'⚠ ':'')+v.name+' '+v.qty+v.unit)+(v.qty<=v.min?action('purchase:'+i,'加入采购 · '+v.name):'')).join('')}</div>`)
     bind(b=>{
       if(!p.id&&state.stock.some(v=>v.id===normalize(b.name)))return tell('已记录，请点下方食材修改')
       post('inventory',{...b,qty:+b.qty,min:+b.min,revision:p.revision||0})
@@ -72,7 +81,7 @@ export function workbench({state,esc,show,post,tell,select,modal}){
   }
   function festival(){
     const p=state.festival
-    show(`<h2>限定菜单</h2><form>${select('theme','主题',events,p.theme)}${input('title','横幅寄语',p.title,'maxlength="48"')}
+    show(`<h2>限定菜单</h2>${action('dates','纪念日提醒')}<form>${select('theme','主题',events,p.theme)}${input('title','横幅寄语',p.title,'maxlength="48"')}
       <h3>精选菜品</h3><p>选「日常」可关闭专题。</p>${choices(p.ids)}${submit('保存限定菜单')}</form>`)
     bind((b,f)=>post('festival',{...b,ids:ids(f),revision:p.revision}))
   }
@@ -88,7 +97,7 @@ export function workbench({state,esc,show,post,tell,select,modal}){
     }
     const w=state.weeks.find(v=>v.id===monday)
     const names=keys=>keys.map(id=>state.menu.find(d=>d.id===id)?.name).filter(Boolean).join('、')
-    show(`<h2>一周食谱</h2><div class="tools">${action('prev','上周')}${date(monday)}${action('next','下周')}</div>
+    show(`<h2>一周食谱</h2>${action('vote','本周投票')}<div class="tools">${action('prev','上周')}${date(monday)}${action('next','下周')}</div>
       <p>点每餐选菜，保存后双方共享。排期不会自动下单。</p>
       ${w?.removed?'<p>已排除下架或删除的菜，请重新选菜。</p>':''}
       <div class="mealgrid">${meals.map((m,i)=>(i%3?'':'<b>'+date(monday+i/3).slice(5)+' 周'+'一二三四五六日'[i/3]+'</b>')+action('meal:'+i,'早午晚'[i%3]+' · '+(names(m)||'＋'))).join('')}</div>
@@ -110,14 +119,70 @@ export function workbench({state,esc,show,post,tell,select,modal}){
     a.click()
     setTimeout(()=>URL.revokeObjectURL(a.href),30000)
   }
-  const actions={materials,price:i=>price(prices[i]),inventory,stock:i=>inventory(state.stock[i]),journal,festival,
+  function dates(){
+    const k=state.kitchen,days=k.milestones||[]
+    show(`<h2>纪念日提醒</h2><p>按吉隆坡时间提前三天提醒大厨。</p>
+      ${days.map((m,i)=>'<p>'+esc(m.label)+' · '+(m.year||'每年')+' / '+m.month+' / '+m.day+' '+action('removeDate:'+i,'移除')+'</p>').join('')}
+      <form>${input('label','名称','','required maxlength="16"')}${input('date','日期','','type="date" required')}
+      <label><input type="checkbox" name="yearly" checked> 每年重复</label>${submit('添加纪念日')}</form>`)
+    bind(b=>{
+      const [year,month,day]=b.date.split('-').map(Number)
+      saveDays([...days,{id:crypto.randomUUID(),label:b.label,month,day,year,repeat:b.yearly?'yearly':'once'}])
+    })
+  }
+  function saveDays(milestones){
+    post('kitchen',{...state.kitchen,milestones},()=>tell('提醒已更新'),next=>{state=next;dates()})
+  }
+  async function vote(){
+    const key=weekKey(monday)
+    show('<h2>正在读取投票…</h2><div id="voteWait"></div>')
+    const wait=$('#voteWait')
+    const v=await get('vote?week='+key)
+    if(!wait.isConnected)return
+    const mine=v[state.role]?.dishIds.map(Number)||[]
+    const names=ids=>ids.map(id=>esc(state.menu.find(d=>d.id===+id)?.name||'已下架')).join('、')
+    if(v.reveal){
+      const common=mine.filter(id=>v.guest.dishIds.includes(String(id))&&v.chef.dishIds.includes(String(id))&&state.menu.some(d=>d.id===id&&d.active))
+      show(`<h2>本周投票 · 已揭晓</h2><p>宝贝 · ${names(v.guest.dishIds)}</p><p>大厨 · ${names(v.chef.dishIds)}</p>
+      <p class="diet">都想吃 · ${names(common)||'暂时没有共同的在售菜品'}</p>
+      ${common.length?'<form><label>选择餐位<select name="slot">'+meals.map((_,i)=>'<option value="'+i+'">'+date(monday+Math.floor(i/3))+' '+ '早午晚'[i%3]+'餐</option>').join('')+'</select></label>'+submit('一键写入一周食谱')+'</form>':''}
+      ${action('backWeek','返回食谱')}`)
+      if(common.length)bind(b=>{
+        meals[b.slot]=[...new Set([...meals[b.slot],...common])]
+        dirty=true
+        actions.saveWeek()
+      })
+      return
+    }
+    show(`<h2>本周投票 · ${date(monday)}</h2><p>双方投完自动揭晓，每人选 1–3 道。${v.partnerVoted?'对方已投票':mine.length?'已投票，等待对方':'对方还没投票'}</p>
+      ${action('vote','刷新结果')}${action('backWeek','返回食谱')}<form>${choices(mine)}${submit('提交投票')}</form>`)
+    if(mine.length){
+      const form=$('form')
+      form.dataset.watchVote='1'
+      form.addEventListener('sync',async()=>{
+        try{
+          const updated=await get('vote?week='+key)
+          if(updated.reveal&&form.isConnected)await vote()
+        }catch{ /* manual refresh remains available */ }
+      })
+    }
+    bind((b,f)=>{
+      const dishIds=ids(f).map(String)
+      if(!dishIds.length||dishIds.length>3)return tell('请选择 1–3 道菜')
+      post('vote',{weekKey:key,dishIds,revision:v.revision},()=>tell('已投票'),next=>{state=next;run('vote')})
+    })
+  }
+  const actions={dates,removeDate:i=>saveDays(state.kitchen.milestones.filter((_,j)=>i!==j)),
+    vote,backWeek:()=>week(0,true),pending,allPrices:()=>{scope=null;status='全部';return materials()},
+    purchase:i=>post('buy',{names:[state.stock[i].name]},()=>tell('已加入采购清单')),
+    restore:()=>restoreView({show,post,tell,modal}),materials,price:i=>price(prices[i]),inventory,stock:i=>inventory(state.stock[i]),journal,festival,
     week,prev:()=>week(-7),next:()=>week(7),meal,saveWeek:()=>post('week',{id:monday,meals,revision},()=>tell('排期已同步'),next=>{
       state=next
       dirty=false
       week()
       $('#purchases').scrollIntoView?.({block:'start'})
     }),
-    backup:()=>show('<h2>导出私人备份</h2><p>包含菜谱、订单、私房笔记和价格等私人数据。媒体只保留链接，请妥善保管。</p>'+action('json','下载 JSON')+action('md','下载 Markdown')),
+    backup:()=>show('<h2>导出私人备份</h2><p>包含菜谱、订单、私房笔记和价格等私人数据。媒体只保留链接，请妥善保管。</p>'+action('json','下载 JSON')+action('md','下载 Markdown')+action('restore','导入恢复')),
     json:()=>backup('json'),md:()=>backup('md')}
   async function run(key,i){
     try{

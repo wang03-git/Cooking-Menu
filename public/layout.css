@@ -167,3 +167,20 @@ body:has(.top19){background:linear-gradient(165deg,#fffbed,transparent 390px),#f
   .v19 .dish h3{font-size:17px}
   .meta small{font-size:13px}
 }
+
+/* V2.1 · 补全待办和多菜统筹 */
+.deskTiles,.statusTabs{position:relative}
+.deskTiles .todo,.statusTabs .todo{position:absolute;z-index:1;line-height:1.25;padding:4px 7px;background:#ffdf82;color:#62420b;font-size:11px;border-radius:14px;box-shadow:0 1px 5px #543a1422}
+.deskTiles .todo{right:76%;top:0}
+.statusTabs{margin-top:24px}
+.statusTabs .todo{left:62%;transform:translateX(-50%);top:-18px}
+.statusTabs .todo.active{background:#435f32;color:white}
+.v19 .occasion,.deduct{background:#fff3ce;border-radius:14px;padding:12px;margin:10px 0;font-size:14px}
+.deduct summary{font-size:13px;cursor:pointer}
+.deduct small{display:block;margin-top:6px}
+.timeline{border-left:3px solid #c9df87;margin:20px 10px;padding:0 0 0 20px}
+.timeline li{margin:20px 0;list-style:none;position:relative;overflow-wrap:anywhere}
+.timeline li:before{content:"";position:absolute;top:7px;left:-28px;background:#75913b;border-radius:50%;width:13px;height:13px}
+.timeline small{display:block;margin:6px 0}
+.timeline button{display:flex;margin-top:8px}
+.v19 section{scroll-margin-block:75px}

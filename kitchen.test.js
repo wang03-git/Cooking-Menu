@@ -242,6 +242,41 @@ async function exercise(url,guest,chef){
   await post('dish/availability',{...deactivate,revision:off.revision,active:true},c)
   assert.ok((await read(g)).menu.some(d=>d.id===target.id))
   await post('dish/parse-video',{images:['/9j/'],text:'菜名：米饭',ai:false},g)
+  const voted={weekKey:'2026-53',dishIds:['2'],revision:0}
+  await post('vote',voted,g)
+  const hidden=await (await get('vote?week=2026-53',c)).json()
+  assert.equal(hidden.partnerVoted,true)
+  assert.equal(hidden.guest,undefined)
+  assert.equal((await read(c)).votes,undefined)
+  await post('vote',voted,c,409)
+  await post('vote',{...voted,revision:1},c)
+  assert.equal((await (await get('vote?week=2026-53',g)).json()).reveal,true)
+  const [reviewed]=(await read(c)).orders.filter(o=>o.review)
+  const reply={orderId:String(reviewed.id),revision:reviewed.revision,reply:'谢谢反馈',syncJournal:true}
+  await post('review/reply',reply,g,403)
+  await post('review/reply',reply,c)
+  await post('review/reply',reply,c,409)
+  const replyView=(await read(g)).orders.find(o=>o.id===reviewed.id)
+  assert.equal(replyView.review.reply,reply.reply)
+  assert.equal(replyView.review.repliedAt,undefined)
+  assert.ok((await read(c)).journal.some(n=>n.text.includes('谢谢反馈')))
+  const deduction={orderId:'1',items:[{name:'鸡蛋',unit:'个',amount:4}],revision:(await read(c)).orders.find(o=>o.id===1).revision}
+  await post('inventory/deduct',deduction,g,403)
+  await post('inventory/deduct',deduction,c)
+  await post('inventory/deduct',{...deduction,revision:deduction.revision+1},c,409)
+  assert.equal((await read(c)).stock[0].qty,0)
+  const backup=await (await get('backup',c)).json()
+  backup.studio.stock[0].qty=8
+  const restore={backup,mode:'replace'}
+  const apply={...restore,dryRun:false,confirm:true}
+  await post('restore',restore,g,403)
+  await post('restore',apply,c,409)
+  await post('restore',restore,c)
+  assert.equal((await read(c)).stock[0].qty,0)
+  await post('restore',{...apply,confirm:false},c,422)
+  await post('restore',apply,c)
+  assert.equal((await read(c)).stock[0].qty,8)
+  assert.ok((await read(g)).orders.length)
   await post('logout',{},c)
   assert.equal((await read(c)).role,null)
 }

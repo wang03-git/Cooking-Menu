@@ -1,3 +1,6 @@
+import {join,relative} from 'node:path'
+import {readVote} from './cooperation.js'
+import {prepareRestore} from './restore.js'
 import {privateData} from './studio.js'
 import {suggest} from './pantry.js'
 import {maxImportBytes} from './public/import-limits.js'
@@ -24,7 +27,7 @@ db.prepare('INSERT OR IGNORE INTO kitchen VALUES(1,?)').run(JSON.stringify({menu
 const read=()=>JSON.parse(db.prepare('SELECT body FROM kitchen').get().body)
 const sessions=new Map(), attempts=new Map()
 const hash=value=>createHash('sha256').update(value).digest()
-const assets=new Map(readdirSync('public').map(file=>['/'+file,readFileSync('public/'+file)]))
+const assets=new Map(readdirSync('public',{recursive:true,withFileTypes:true}).filter(d=>d.isFile()).map(d=>relative('public',join(d.parentPath,d.name))).map(file=>['/'+file,readFileSync('public/'+file)]))
 const types={shortcut:'application/octet-stream',html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
@@ -44,6 +47,7 @@ const server=createServer(async(req,res)=>{
     const token=req.headers.cookie?.match(/(?:^|; *)kitty=([a-f0-9]+)/)?.[1]
     const session=sessions.get(token)
     const role=session?.until>Date.now()?session.role:null
+    if(req.method==='GET'&&path==='/vote')return send(readVote(read(),role,new URL(req.url,'http://localhost').searchParams.get('week')))
     if(req.method==='GET'&&['/materials','/backup'].includes(path)){check(role==='chef',role?403:401);return send(privateData(read(),role,path))}
     if(req.method==='GET'&&path==='/state'){
       if(!role)return send({demo,role:null})
@@ -98,9 +102,9 @@ const server=createServer(async(req,res)=>{
     }
     check(req.method==='POST'&&req.headers['content-type']==='application/json',403)
     if(path.startsWith('/dish'))check(role,401)
-    let body=''
+    let body='',size=0
     req.setEncoding('utf8')
-    for await(const chunk of req){body+=chunk;check(body.length<=(path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)}
+    for await(const chunk of req){body+=chunk;size+=Buffer.byteLength(chunk);check(size<=(path==='/restore'?5000000:path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)}
     const b=JSON.parse(body)
     if(path==='/login'){
       if(!demo)b.role=accountRole(b.username,env)
@@ -121,9 +125,11 @@ const server=createServer(async(req,res)=>{
     }else{
       check(role,401)
       if(path==='/dish/parse-video'||path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link',dictionary(read()),path==='/dish/parse-video'))
+      const restore=path==='/restore'?await prepareRestore(role,token,b):null
       const s=read()
       if(path==='/suggest')return send(await suggest(s.menu,b,env))
-      const result=change(s,role,path,b)
+      const result=restore?restore(s):change(s,role,path,b)
+      if(restore&&(b.dryRun!==false||result.invalid))return send(result)
       db.prepare('UPDATE kitchen SET body=?').run(JSON.stringify(s))
       if(result)return send(result)
     }
