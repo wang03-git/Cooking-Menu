@@ -6,7 +6,7 @@
 | :---- | :---- |
 | 文档名称 | 瑶瑶小厨 · Cooking for You（Web / PWA \+ App）功能需求文档（FRD） |
 | 当前版本 | V2.2 |
-| 更新日期 | 2026-12-28 |
+| 更新日期 | 2026-12-30 |
 | 适用端 | Web 端 \+ PWA（iOS Safari / Android 主屏幕网页 App），后续可扩展原生 App |
 | 核心角色 | 点餐人（宝贝 / guest，账号 cym）、制作人（大厨 / chef，账号 wtw） |
 | 文档状态 | 持续维护中（本 Google Docs 为源文档，yaoyao-doc-sync Worker 每分钟自动单向导出至 GitHub docs/requirements.md） |
@@ -27,7 +27,7 @@
 | V1.9 | 2026-12-27 | 基于现有 public/style.css 与 public/app.js 完成移动端布局痛点诊断，新增第 12 章「界面视觉与交互布局优化方案（V1.9 规划）」，并内嵌点餐人首页、大厨工作台及菜品管理与智能导入三张高保真预制图，明确首屏减负、工具分层、两级分类主次重构、订单 4 步进度条及非支付参考成本文案规范。 | UI 优化规划 |
 | V2.0 | 2026-12-28 | 同步 Cooking Menu 最新提交（88315f5、b804bf5、df8790e、81c9623）：(1) 第 12 章 V1.9 三页界面改版全部落地（新增 public/layout.css），点餐首页收起大横幅、设 4 快捷入口、底栏统一为「菜单/收藏/订单/日历」、餐袋紧贴底栏并统一「查看餐袋」；大厨底栏为「接单台/菜品/备料/统计」，设 2×2 待办卡与「厨房管理」4 宫格、订单 4 步进度条（待接单→制作中→待收餐→待评价/已评价）；双方菜品管理支持状态筛选（全部/已上架/草稿/售罄）与直接上下架开关（校验版本与菜谱完整性、保留当日售罄记录）。(2) yaoyao-doc-sync 升级含图同步与大容量支持：内嵌 PNG/JPEG/WebP 导出至 docs/requirements-assets/，导出上限 1,600 万字符、正文 3 MB、最多 32 张不同图（单图 Base64 上限 800 万字符）、每轮最多上传 8 张新图且支持 \>1 MB 正文比对。(3) 39 项自动化测试通过（含 320/375/390/1280px Chrome 宽度校验及双手机模拟同步下单至评价），已部署原 Cloudflare 服务。 | 同步实现 |
 | V2.1 | 2026-12-28 | 修正 V2.0 文档内部一致性（9.1/9.3/9.4 章节状态与 R2 清理口径、8.1/8.2 与四步状态机关系、第 3 章大厨回复评价标注、9.3 39 项测试与 320/375/390/1280px 校验说明），并新增第 13 章「V2.1 优化与扩展功能代码改造规范（待开发）」，细化 12 项优化与扩展需求的改动文件、接口契约、数据结构、边界条件与验收标准，供直接对照需求文档修改代码落地。永久排除项（真实货币支付与清结算、外卖骑手配送定位、多商户入驻平台机制）保持不变。 | 规范完善/新增规划 |
-| V2.2 | 2026-12-28 | 同步代码提交 14370f0（第 13 章 V2.1 功能全部开发并部署上线，48 项自动化测试通过、23 份线上资源核对一致、R2 每日清理已开启），更新第 3/9.1/9.3/9.4 章与第 13 章实现状态；同时记录用户实测反馈的小红书导入 3 项已知问题（公开链接仍不可读、去小红书登录/验证后无法自动返回且手动返回白屏刷新无反应、当前页验证无法回传内容），独立拆分为第 14 章「V2.2 小红书导入已知问题与修复规划（待开发）」（编号 V22-01），明确浏览器同源策略边界、代码排查方向、改动文件与验收标准。 | 同步实现/问题记录 |
+| V2.2 | 2026-12-28 | 同步代码提交 14370f0（第 13 章 V2.1 功能全部开发并部署上线，48 项自动化测试通过、23 份线上资源核对一致、R2 每日清理已开启），更新第 3/9.1/9.3/9.4 章与第 13 章实现状态；同时记录用户实测反馈的小红书导入 3 项已知问题（公开链接仍不可读、去小红书登录/验证后无法自动返回且手动返回白屏刷新无反应、当前页验证无法回传内容），独立拆分为第 14 章「V2.2 小红书导入已知问题与修复规划（待开发）」（编号 V22-01），明确浏览器同源策略边界、代码排查方向、改动文件与验收标准；补充 Antigravity 代码安全审计与小红书连通性实测反馈（2026-12-30，仓库未改码，版本保持 V2.2）：新增高危 1 项、中危 5 项、低危/健壮性 3 项漏洞修复规划（V22-02～V22-04），并记录 20/20 自动化测试通过及 xiaohongshu.com→rednote.com 风控跳转（/login 与 /404/sec\_\*）实测结论（见 14.3–14.4）。 | 同步实现/问题记录 |
 
 # **2\. 项目概述**
 
@@ -594,7 +594,7 @@
 
 注：本次环境没有 Docker，未构建容器镜像。
 
-# **14\. V2.2 小红书导入已知问题与修复规划（待开发）**
+# **14\. V2.2 小红书导入已知问题、安全审计与修复规划（待开发）**
 
 本章独立跟踪 V2.1 上线后仍待修复的小红书导入 3 项实测问题（原暂挂于 V2.1 下的 V21-13 已迁入本章并重编号为 V22-01），与已开发的 V2.1 功能明确分离。
 
@@ -603,6 +603,9 @@
 | 优先级 | 编号 | 问题 / 修复项 | 主要改动文件 | 依赖与风险 |
 | :---- | :---- | :---- | :---- | :---- |
 | P0 | V22-01 | 小红书导入已知问题修复（3 项） | xhs.js、worker.js、public/note-return.js、public/app.js、public/sw.js、shortcuts/share.js | 受小红书风控与浏览器同源策略限制，无法跨站自动读取登录态，需补齐白屏恢复、解析诊断与回传闭环 |
+| P0 | V22-02 | 高危：/media/proxy 重定向 SSRF 风险 | xhs.js（L27–L36、L360–L371） | 【待修复】isSafeRedirect 允许任意公网域名与明文 HTTP，可被 IP 编码或 DNS 重绑定绕过 |
+| P1 | V22-03 | 中危：HTML 响应限额、登录限流分桶、代理并发、b.cookie 校验与 Origin/CSP 加固（5 项） | xhs.js、server.js、worker.js、imports.js | 【待修复】需兼容 Cloudflare Workers 128 MB 内存上限与 Node/Cloudflare 双运行时 |
+| P2 | V22-04 | 低危/健壮性：/404/sec\_\* 拦截、首次 403 重试、正则性能与 decodeHtml（3 项） | xhs.js | 【待修复】影响小红书/RedNote 风控识别准确度与 CPU 稳定性 |
 
 ## **14.2 3 项问题详情与修复规范（V22-01）**
 
@@ -630,6 +633,32 @@
 19. 在 iPhone Safari 与主屏幕 PWA 两种模式下反复执行「点击去登录/验证 → 返回 / 刷新」，不再白屏或卡死；损坏的 sessionStorage 导入暂存可自动清除并正常渲染。  
 20. UI 文案不再暗示「验证后自动返回」或「当前页跳转自动抓回内容」，清晰提供「粘贴正文 / 上传截图 / Safari 快捷指令回传」三条可用路径。  
 21. xhs.test.js、note-return.test.js、share.test.js 新增对应失败原因枚举、损坏暂存恢复与防白屏回归用例，全量测试通过。
+
+## **14.3 Antigravity 代码安全审计反馈（2026-12-30 · V22-02～V22-04 · 仓库未改码）**
+
+以下基于 Antigravity 对 Cooking-Menu 仓库（当前保持干净、未改动代码）的审查结果整理：
+
+* **高危（1 项 · V22-02）**  
+  * **/media/proxy 重定向 SSRF 风险（xhs.js L27–L36、L360–L371）**：初始请求校验了 safeLink(rawUrl, true)（限制 xhscdn.com/xhscdn.net），但 3xx 跳转时仅调用了 isSafeRedirect(next)；isSafeRedirect 允许任意公网域名和明文 HTTP，且仅用正则屏蔽点分十进制 IPv4 与 \[ 开头的 IPv6，可被十进制/十六进制 IP 编码或 DNS 重绑定绕过，将代理变成内网/任意外站请求入口。**修复建议**：重定向同样使用 safeLink(next, true)，仅允许 HTTPS 且域名在媒体白名单内。  
+* **中危（5 项 · V22-03）**  
+  * **fetchXhsNote 未限制 HTML 响应体大小（xhs.js L308）**：直接调用 await response.text()，无字节上限；若遇超大响应或异常页，可能耗尽 Cloudflare Workers 内存（Free 套餐限制 128 MB）。**修复建议**：改用流式读取并限制上限（如 2–4 MB）。  
+  * **单角色全局登录限流可被恶意触发锁定（server.js L103–L106、worker.js L56–L62）**：失败计数仅按 role（guest/chef）统计；默认用户名 cym/wtw 已知，任意人连续提交 12 次错误密码即可将真实用户锁 60 秒。**修复建议**：按 role \+ 客户端 IP（如 CF-Connecting-IP）分桶限流。  
+  * **/media/proxy 缺鉴权范围收敛与并发限流（server.js L57–L79、worker.js L97–L119）**：任意已登录账号可携带任意 xhscdn.com URL 反复代理拉流，无频率限制和响应大小控制；Cloudflare 版中 /media/proxy 经过单例 Kitchen Durable Object，视频分段流式传输较慢时会占用状态对象并发。**修复建议**：尽量将视频代理移出 Durable Object，并在服务端对刷新回源加并发去重锁。  
+  * **请求级 b.cookie 未做长度和字符校验（imports.js L97、xhs.js L299）**：上限受限于 maxImportBytes（约 14 MB），且未过滤控制字符；可能导致超大请求头或异常抛错。**修复建议**：限制 b.cookie 长度（如 ≤ 8 KB）并校验不含控制字符/换行。  
+  * **server.js 的 Origin 校验依赖客户端 Host 头（server.js L81）**：直接暴露 Node 服务时 Host 可伪造，且 CSP 缺少 form-action 'self'（public/\_headers 已有）。**修复建议**：支持配置 ALLOWED\_ORIGIN 显式校验，并补齐 CSP 的 form-action 'self'。  
+* **低危 / 健壮性（3 项 · V22-04）**  
+  * **未拦截 /404/sec\_\* 风控跳转**：xhs.js L292 只拦截了 /login\|website-login\|captcha，未拦截小红书/RedNote 实际风控使用的 /404/sec\_\*。  
+  * **首次 403 会跳过重试**：xhs.js L292 直接 throw 403，导致 resolveXhsNote（xhs.js L324–L333）里的移动端 UA / 备选路径重试不会触发。  
+  * **正则与解码问题**：sanitizeJsObjectToJson 存在 O(n²) 切片正则（xhs.js L74–L83），构造含大量标识符的 HTML 会拖慢 CPU；以及 decodeHtml（xhs.js L48）的 String.fromCharCode 应改用 String.fromCodePoint。
+
+## **14.4 小红书视频、图片、文本返回与连通性实测反馈（2026-12-30）**
+
+22. **自动化功能测试（20 / 20 全部通过）**：已运行 node \--test share.test.js note-return.test.js features.test.js kitchen.test.js imports.test.js xhs.test.js sync/worker.test.js。模拟响应下已验证：window.\_\_INITIAL\_STATE\_\_（含 undefined 字面量）解析、多张图片 \+ 视频流（h264/originVideoKey/实况图）+ 文本菜谱在未开启 Gemini 时也可直接返回、/media/proxy 的 HTTP 206 Range 视频分段播放、过期 403 自动回源刷新。  
+23. **真实网络连通性测试（当前服务器直连）**：本机可直连小红书，但请求 https\://www\.xiaohongshu.com/... 会被 302 跳转至国际站 https\://www\.rednote.com/...。实测结果如下：  
+    * https\://www\.rednote.com/explore → 302 跳转至 /login?redirectPath=...（被 xhs.js L292 识别为 403）。  
+    * 桌面端 UA 访问无 xsec\_token 的笔记路径 → 302 跳转至 https\://www\.rednote.com/404/sec\_\*（error\_code=300031，提示 Sorry, This Page Isn't Available Right Now.）。  
+    * 移动端 UA 访问无 xsec\_token 的笔记路径 → 302 跳转至 https\://www\.rednote.com/404/sec\_\*?source=xhs\_sec\_server。  
+24. **测试结论与稳定读取条件**：解析与代理链路本身正常，但小红书/RedNote 对未携带有效登录态或 xsec\_token 的服务器请求会触发风控重定向（/login 或 /404/sec\_\*）。要稳定读取真实笔记的视频、图片和文本，需满足其一：① 粘贴包含有效 xsec\_token 的完整分享链接（如 xhslink.com 短链或完整 App 分享文案）；② 在服务端配置 XHS\_COOKIE，或在导入框展开填入小红书网页版 Cookie。
 
 [image1]: requirements-assets/4909599a0295b1100427a42220a20592ce0e3e30780f035a918d5a5d6f7769de.png
 
