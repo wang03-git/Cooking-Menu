@@ -78,7 +78,7 @@ export function present(s,role){
     if(role==='chef')d.unpriced=missing
   }
   s.counts={incompleteDishes:s.menu.filter(d=>(d.recipeStatus||recipe(d).recipeStatus)!=='complete').length}
-  if(role==='chef')Object.assign(s.counts,{pendingMaterials:t.prices.filter(p=>p.unitPrice==null).length,lowStock:t.stock.filter(p=>p.qty<=p.min).length})
+  if(role==='chef')Object.assign(s.counts,{materials:t.prices.length,pendingMaterials:t.prices.filter(p=>p.unitPrice==null).length,lowStock:t.stock.filter(p=>p.qty<=p.min).length})
   const dishes=new Map(s.menu.filter(d=>d.active).map(d=>[d.id,d]))
   s.weeks=t.weeks.map(w=>{
     const meals=w.meals.map(ids=>ids.filter(id=>dishes.has(id)))

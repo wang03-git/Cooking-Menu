@@ -71,6 +71,7 @@ function updateCatalog(s,b,role){
     changes.set(from,names[i])
   }
   check(live.every(d=>changes.has(d.category)),412)
+  if(b.ids===undefined)b={...b,ids:live.map(d=>d.id)}
   check(Array.isArray(b.ids)&&b.ids.length===live.length&&new Set(b.ids).size===live.length&&live.every(d=>b.ids.includes(d.id)),409)
   const before=dictionary(s),renames=new Map()
   const tree=b.categories.map(({from,children},index)=>{
@@ -237,7 +238,7 @@ export function change(s,role,path,b){
     s.profiles??={}
     const rev=s.profiles[role]?.revision??0
     check(b.revision===rev,409)
-    s.profiles[role]=profile(b,rev)
+    s.profiles[role]=profile(role==='chef'?{...s.profiles.chef,nickname:b.nickname,avatar:b.avatar}:b,rev)
     s.version++
     return
   }
@@ -288,7 +289,7 @@ export function change(s,role,path,b){
       s.version++
       return {ok:true,id:old.id}
     }
-    check(Number.isInteger(b.time)&&b.time>0&&b.time<=999&&Number.isInteger(b.pic)&&b.pic>=0&&b.pic<=8)
+    check(Number.isInteger(b.time)&&b.time>0&&b.time<=999&&(b.pic===null||Number.isInteger(b.pic)&&b.pic>=0&&b.pic<=8))
     const ingredients=field(b.ingredients??'',1000,true),steps=field(b.steps??'',5000,true)
     const info=recipe({ingredients,steps})
     check(typeof b.active==='boolean')
@@ -308,7 +309,7 @@ export function change(s,role,path,b){
     const tags=b.tags??old?.tags??[]
     check(Array.isArray(tags)&&tags.length<=8)
     const dish={heat:choice(b.heat??old?.heat,heat),tags:[...new Set(tags.map(t=>field(t,12)))],id:old?.id??nextId(s.menu),revision,name:field(b.name,30),category:categoryName(b.category),
-      desc:field(b.desc??'',80,true),time:b.time,pic:b.pic,ingredients,steps,active:b.active,
+      desc:field(b.desc??'',80,true),time:b.time,pic:b.pic,builtin:b.builtin===true,sauce:field(b.sauce??old?.sauce??"",500,true),ingredients,steps,active:b.active,
       ...info,coverUrl,images,videoUrl,sourceType:choice(b.sourceType,['manual','image','xiaohongshu','video']),sourceUrl,
       createdByRole:old?.createdByRole??(old?'chef':role),updatedByRole:role}
     dish.subCategory=field(b.subCategory??(old?.category===dish.category?old.subCategory??'':''),12,true)
@@ -412,8 +413,13 @@ export function visible(s,role,manage=false){
   s.menu=s.menu.filter(d=>!d.deletedAt)
   const c=catalog(s)
   c.tree=dictionary(s)
+  for(const d of s.menu){
+    d.sauce??=''
+    Object.assign(d,recipe(d))
+  }
   present(s,role)
   for(const order of s.orders){
+    if(role==='chef')for(const item of order.items)item.sauce??=''
     order.phase=orderPhase(order)
     order.revision??=0
     if(role==='guest'){
@@ -421,8 +427,9 @@ export function visible(s,role,manage=false){
       if(order.review){delete order.review.repliedAt;delete order.review.repliedByRole}
     }
   }
-  const ranks=new Map(c.ids.map((id,i)=>[id,i]))
-  if(ranks.size)s.menu.sort((a,b)=>(ranks.get(a.id)??Infinity)-(ranks.get(b.id)??Infinity))
+  const rank=(values,value)=>values.includes(value)?values.indexOf(value):values.length
+  const sub=d=>rank(c.tree.find(t=>t.name===d.category)?.children||[],d.subCategory)
+  s.menu.sort((a,b)=>rank(c.categories,a.category)-rank(c.categories,b.category)||sub(a)-sub(b)||a.id-b.id)
   s.day=kitchenDay()
   for(const d of s.menu){
     d.revision??=0
@@ -435,9 +442,6 @@ export function visible(s,role,manage=false){
   s.profile=s.profiles?.[role]??{nickname:role==='chef'?'大厨':'宝贝',avatar:'',avoid:[],diet:'',allergies:'',revision:0}
   delete s.profiles
   if(role==='guest'&&!manage)s.catalog={tree:c.tree.map(t=>({...t,children:t.children.filter(n=>s.menu.some(d=>d.active&&d.category===t.name&&d.subCategory===n))})).filter(t=>t.children.length),categories:c.categories.filter(name=>s.menu.some(d=>d.active&&d.category===name))}
-  if(role==='chef'||manage){
-    for(const d of s.menu)if(!d.recipeStatus)Object.assign(d,recipe(d))
-  }
   s.kitchen??={mode:modes[0],announcement:'',revision:0}
   if(role==='chef'){
     s.shopping=listFor(s).map(i=>({...i,ready:s.prepared?.includes(i.key)??false}))
@@ -447,6 +451,7 @@ export function visible(s,role,manage=false){
   if(role==='guest'){
     if(!manage)s.menu=s.menu.filter(d=>d.active)
     for(const d of [...(manage?[]:s.menu),...s.orders.flatMap(o=>o.extra?[...o.items,o.extra]:o.items)]){
+      delete d.sauce
       delete d.ingredients
       delete d.steps
       delete d.ingredientsList

@@ -65,7 +65,7 @@ test('wish conversion is idempotent and recovery cannot publish a draft',()=>{
 })
 test('ingredient and pinyin matching, suggestions and purchase checklist',async t=>{
   const s=fresh()
-  assert.match(view(s).menu[1].keywords,/fqjdm/)
+  assert.match(view(s).menu.find(d=>d.id===2).keywords,/fqjdm/)
   t.mock.method(globalThis,'fetch',async()=>Response.json({candidates:[{content:{parts:[{text:'["番茄"]'}]}}]}))
   const result=await suggest(s.menu,{text:'西红柿、鸡蛋、面条',ai:true},{GEMINI_API_KEY:'mock'})
   assert.ok(result.ai)

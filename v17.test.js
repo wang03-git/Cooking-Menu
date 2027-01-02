@@ -43,7 +43,7 @@ test('batch adds normalized new ingredients and retains price across edits',()=>
   change(s,'chef','/material',{...p,unitPrice:8})
   change(s,'guest','/dish',{...s.menu[0],ingredients:'牛奶 250 ml、红茶 1 包'})
   assert.equal(t.prices.length,4)
-  assert.equal(visible(structuredClone(s),'guest').menu[0].cost,'RM2.00')
+  assert.equal(visible(structuredClone(s),'guest').menu.find(d=>d.id===s.menu[0].id).cost,'RM2.00')
 })
 test('opt-in video includes audio, taxonomy and ten frames, returns independent cover choices',async t=>{
   const audio=Buffer.from(await wav(new Float32Array([0,.2]),16000).arrayBuffer()).toString('base64')

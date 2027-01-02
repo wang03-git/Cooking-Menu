@@ -13,9 +13,9 @@ import {extract} from './video.js'
 import {coupons,ratings,wishStates,heat,due} from './options.js'
 import {maxPhotos} from './import-limits.js'
 import {readShare,noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
-import {insights,ring,soundChoice} from './insights.js'
+import {charts,insights,ring,soundChoice} from './insights.js'
 import {recipe,similar} from './recipe.js'
-import {compress,upload,encode,cropDish} from './photo.js?v=dish-cover'
+import {coverEditor,compress,upload,encode,cropDish} from './photo.js?v=dish-cover'
 import {readDraft,saveDraft} from './draft.js'
 import {modes,scenes,spice,portions,avoid} from './options.js'
 const $=s=>document.querySelector(s), modal=$('dialog')
@@ -61,8 +61,8 @@ const proxyMedia=(url,d,kind='image',idx=0)=>{
   if(d?.id){q.set('dish',d.id);q.set('kind',kind);q.set('idx',idx)}
   return '/media/proxy?'+q
 }
-const coverSrc=d=>d.coverUrl||(d.images?.[0]?proxyMedia(d.images[0],d,'image',0):'/'+d.pic+'.webp')
-const pic=d=>`<img loading="lazy" class="${d.coverUrl||d.images?.[0]?'real':''}" src="${esc(coverSrc(d))}" data-fallback="/${d.pic}.webp" alt="">`
+const coverSrc=d=>d.coverUrl||(d.pic===null?"/empty.svg":null)||(!d.builtin&&d.images?.[0]?proxyMedia(d.images[0],d,'image',0):'/'+d.pic+'.webp')
+const pic=d=>`<img loading="lazy" class="${d.coverUrl||d.images?.[0]?'real':''}" src="${esc(coverSrc(d))}" data-fallback="${d.pic===null?'/empty.svg':'/'+d.pic+'.webp'}" alt="">`
 const kitty='<img class="kitty" src="/kitty.webp" alt="Hello Kitty">'
 const signature='<div class="signature">Made with love by WTW for CYM ♡</div>'
 const phases={pending:'待接单',preparing:'备菜中',cooking:'制作中',ready:'已做好 · 待收餐',
@@ -93,7 +93,7 @@ function show(html){
 }
 let launch=new URLSearchParams(location.search),served=null
 function bench(key,id){
-  return workbench({state,esc,show,post,tell,select,modal})(key,id)
+  return workbench({state,matches,esc,show,post,tell,select,modal})(key,id)
 }
 function shortcut(q){
   if(q.get('filter')==='incomplete'&&!q.has('tab'))q.set('tab','manage')
@@ -111,6 +111,7 @@ function shortcut(q){
   if(r.open==='fridge')fridge()
 }
 function managingPage(){return page==='manage'||(chef&&page==='menu')}
+if(launch.has('resetNote')){forgetNote();history.replaceState(null,'',location.pathname)}
 let directImport=new URLSearchParams(location.search).get('import')==='xhs'
 let safariShare=directImport?readShare(location.hash):null
 if(safariShare)window.history.replaceState(null,'',location.pathname+location.search)
@@ -171,13 +172,17 @@ async function refresh(force=false){
         importer(!safariShare.url,safariShare.url||'',false,safariShare)
         safariShare=null
       }else if(!resume)importer(true)
-      else importer(false,resume.url,resume.ai,{text:resume.text,warning:'已恢复原笔记，请粘贴正文或选择截图。如之前选过照片，请重新选择。'})
+      else {try{importer(false,resume.url,resume.ai,{text:resume.text,warning:'已恢复原笔记，请粘贴正文或选择截图。如之前选过照片，请重新选择。'})}catch{forgetNote();modal.close();render();return}}
       page=chef?'menu':'manage'
       if(!chef)return refresh(true)
       render()
     }
     if(cartOpen()&&(changedProfile||wasClosed!==closed()))bag()
-  }catch(e){$('#offline').hidden=false;console.error(e)}
+  }catch(e){
+    $('#offline').hidden=false
+    if(!$('#root').children.length)$('#root').innerHTML='<main><p>页面未能恢复</p><a href="/?resetNote=1">清除导入暂存并重试</a></main>'
+    console.error(e)
+  }
 }
 async function post(path,data={},after=()=>{},reopen){
   if(busy)return
@@ -263,7 +268,7 @@ function childRow(box,name='',from=null){
 function usePresets(){
   for(const [name,children] of Object.entries(presets)){
     const find=()=>[...$('#groups').children].find(el=>el.querySelector('input').value.trim()===name)
-    if(!find())sortRow(name,null,true)
+    if(!find())sortRow(name,true)
     const box=find().querySelector('.branches')
     for(const child of children)if(![...box.querySelectorAll('input')].some(el=>el.value===child))childRow(box,child)
   }
@@ -626,10 +631,10 @@ function account(){
     <label>昵称<input name="nickname" value="${esc(p.nickname)}" required maxlength="16"></label>
     ${state.media?'<label>更换头像<input name="photo" type="file" accept="image/*"></label>':''}
     ${p.avatar?'<label><input name="clear" type="checkbox"> 恢复默认头像</label>':''}
-    <p>默认口味</p><div class="checks">${avoid.map(v=>`<label><input type="checkbox" name="avoid" value="${v}" ${p.avoid.includes(v)?'checked':''}>${v}</label>`).join('')}</div>
+    ${chef?'':`<p>默认口味</p><div class="checks">${avoid.map(v=>`<label><input type="checkbox" name="avoid" value="${v}" ${p.avoid.includes(v)?'checked':''}>${v}</label>`).join('')}</div>
     <label>其他忌口<input name="diet" maxlength="100" value="${esc(p.diet)}" placeholder="例如不吃内脏"></label>
     <label>过敏原<input name="allergies" maxlength="100" value="${esc(p.allergies)}" placeholder="请写明需要避开的食材"></label>
-    <small>${chef?'仅保存在你的个人资料中。':'忌口和过敏原会随订单发给大厨。默认口味可在每道菜中调整。'}</small>
+    <small>忌口和过敏原会随订单发给大厨。默认口味可在每道菜中调整。</small>`}
     <button class="primary">保存资料</button></form>
     ${state.demo?button('switch',chef?'切换到宝贝点餐':'切换到大厨接单','pill'):button('logout','退出登录','danger')}`)
 }
@@ -648,7 +653,7 @@ async function saveAccount(form){
 }
 function stats(draw=show){
   const v=insights(state.orders)
-  draw(`<h2>用餐统计</h2><p>已做好 <strong>${v.count} 单</strong></p>
+  draw(`<h2>用餐统计</h2>${chef?charts(state,esc):''}<p>已做好 <strong>${v.count} 单</strong></p>
     ${chef?`<p>平均接单到出餐 · ${v.samples?v.minutes+' 分钟（'+v.samples+' 单）':'暂无计时记录'}</p>`:''}
     <h3>常点菜品</h3>${v.dishes.map(d=>`<div class="rank"><b>${esc(d.name)}</b><meter value="${d.count}" max="${v.count}"></meter>${d.count} 单</div>`).join('')||'做好第一单后就能看到统计啦'}
     <h3>常选口味</h3>${v.tastes.map(([name,n])=>'<em>'+esc(name)+' · '+n+' 次</em>').join('')||'暂无口味记录'}
@@ -691,30 +696,28 @@ function arrange(){
   show(`<h2>分类与排序</h2><p>拖动左侧手柄或用箭头调整顺序。保存后双方同步。</p>
     <form id="arrange" data-rev="${c.revision}">
       <h3>分类</h3>${mini('presets','合并 9 大类预设')}<div id="groups"></div>${button('newGroup','＋ 添加分类','pill')}
-      <h3>菜品</h3><div id="ranking"></div><button class="primary">保存顺序与分类</button>
+      <button class="primary">保存顺序与分类</button>
     </form>`)
   $('#arrange').addEventListener('invalid',e=>{
     const box=e.target.closest('details')
     if(box)box.open=true
   },true)
   c.categories.forEach(name=>sortRow(name))
-  state.menu.forEach(d=>sortRow(d.name,d.id))
 }
-function sortRow(name='',id,fresh=false){
+function sortRow(name='',fresh=false){
   const row=document.createElement('div')
   row.className='sortRow'
   const used=state.menu.some(d=>d.category===name)
-  if(id)row.dataset.id=id
-  else row.dataset.from=fresh?'':name
+  row.dataset.from=fresh?'':name
   row.innerHTML=`${button('grip','⠿','grip','拖动排序')}
-    ${id?'<b>'+esc(name)+'</b>':`<input value="${esc(name)}" required maxlength="10" aria-label="分类名称" placeholder="新分类">${used?'<small>使用中</small>':button('dropGroup','×','danger','删除分类')}`}
+    <input value="${esc(name)}" required maxlength="10" aria-label="分类名称" placeholder="新分类">${used?'<small>使用中</small>':button('dropGroup','×','danger','删除分类')}
     ${button('up','↑','','上移')}${button('down','↓','','下移')}`
-  if(!id){
+  {
     row.classList.add('branch')
     row.insertAdjacentHTML('beforeend','<details><summary>二级分类</summary><div class="branches"></div>'+mini('child','添加子类')+'</details>')
     if(!fresh)for(const n of childrenOf(name))childRow(row.querySelector('.branches'),n,n)
   }
-  $(id?'#ranking':'#groups').append(row)
+  $('#groups').append(row)
   if(!name)row.querySelector('input').focus()
 }
 document.addEventListener('pointerdown',e=>{
@@ -741,7 +744,7 @@ function saveArrangement(form){
     children:[...row.querySelector('.branches').children].map(el=>({from:el.dataset.from||null,name:el.querySelector('input').value.trim()}))}))
   const names=categories.map(c=>c.name)
   if(names.includes('全部')||names.includes('')||new Set(names).size!==names.length)return tell('请使用不重复的分类名，不能取名为全部')
-  return post('catalog',{revision:+form.dataset.rev,categories,ids:[...$('#ranking').children].map(row=>+row.dataset.id)},()=>tell('分类和顺序已更新'))
+  return post('catalog',{revision:+form.dataset.rev,categories},()=>tell('分类和顺序已更新'))
 }
 function customize(d){
   if(!d?.active||d.soldOut)return tell('该菜品暂不可点')
@@ -765,6 +768,7 @@ function shoppingPanel(){
   const rows=state.shopping||[]
   const left=rows.filter(i=>!i.ready).length
   return `<details class="shopping" ${prepOpen?'open':''}><summary>备料清单 · 已备齐 ${rows.length-left}/${rows.length}</summary>
+    ${state.orders.filter(o=>o.status<2).flatMap(o=>o.items.filter(d=>d.sauce).map(d=>'<p>#'+o.id+' '+esc(d.name)+' · 酱汁 · '+esc(d.sauce)+'</p>')).join('')}
     ${rows.length?`<p>按未完成订单的菜谱和份数汇总。分量、加料与忌口请对照订单调整。</p>
     ${rows.map((i,n)=>`<label><input type="checkbox" data-prep="${n}" ${i.ready?'checked':''}><b>${esc(i.text)}</b><small>${i.orders.map(id=>'#'+id).join(' ')}</small></label>`).join('')}
     ${rows.map((i,n)=>i.key.startsWith('buy:')?mini('removeBuy:'+n,'移除 '+esc(i.text)):'').join('')}
@@ -790,13 +794,16 @@ function bag(){
 }
 function detailMedia(d){
   const parts=[]
-  const poster=d.coverUrl||(d.images?.[0]?proxyMedia(d.images[0],d,'image',0):'')
+  const poster=d.pic===null||d.builtin?coverSrc(d):d.coverUrl||(d.images?.[0]?proxyMedia(d.images[0],d,'image',0):'')
   if(d.videoUrl){
     parts.push(`<video class="dish-video" controls playsinline webkit-playsinline preload="metadata" ${poster?`poster="${esc(poster)}"`:''} src="${esc(proxyMedia(d.videoUrl,d,'video',0))}"></video>`)
   }
-  if(d.images?.length>1){
+  if(d.images?.length&&(d.pic===null||d.builtin)){
+    if(!d.videoUrl)parts.push(pic(d))
+    parts.push('<div class="gallery">'+d.images.map((u,i)=>`<img class="real" loading="lazy" data-hide-err="1" src="${esc(proxyMedia(u,d,'image',i))}" alt="">`).join('')+'</div>')
+  }else if(d.images?.length>1){
     const list=d.coverUrl&&!d.images.includes(d.coverUrl)?[d.coverUrl,...d.images]:d.images
-    parts.push(`<div class="gallery">${list.map((u,i)=>`<img class="real" loading="lazy" src="${esc(proxyMedia(u,d,'image',i))}" ${i===0?`data-fallback="/${d.pic}.webp"`:'data-hide-err="1"'} alt="">`).join('')}</div>`)
+    parts.push(`<div class="gallery">${list.map((u,i)=>`<img class="real" loading="lazy" src="${esc(proxyMedia(u,d,'image',i))}" ${i===0?`data-fallback="${d.pic===null?'/empty.svg':'/'+d.pic+'.webp'}"`:'data-hide-err="1"'} alt="">`).join('')}</div>`)
   }else if(!d.videoUrl){
     parts.push(pic(d))
   }
@@ -809,6 +816,7 @@ function detail(d,live){
     ${d.help?'<p>可以帮忙 · '+esc(d.help)+'</p>':''}${chef?mini('journal:'+d.id,'主厨私房笔记'):''}
     ${chef&&d.unpriced?.length?mini('pending:'+d.id,'去补定价'):''}${feedback(d)}${info?`${info.missing.length?'<mark class="warn">待完善配料/步骤</mark>':''}
     <h3>食材与用量</h3><div class="tools">${[.5,1,2,3].map(n=>mini('scale:'+n,'× '+n)).join('')}</div><p class="ingredients">${esc(d.ingredients)||'待补充'}</p>
+    ${d.sauce?'<h3>酱汁</h3><p class="ingredients">'+esc(d.sauce)+'</p>':''}
     <h3>制作步骤</h3><ol>${info.stepsList.map(t=>'<li>'+esc(t.text)+(chef&&t.durationMin?mini('clock:'+t.durationMin+':'+t.stepNo,'倒计时 '+t.durationMin+' 分钟'):'')+'</li>').join('')}</ol>
     ${d.sourceUrl?'<a target="_blank" rel="noopener noreferrer" href="'+esc(d.sourceUrl)+'">查看小红书原文 ↗</a>':''}
     ${live?button('edit:'+d.id,info.missing.length?'补全菜谱':'编辑菜谱','primary'):''}`:d.soldOut?'<mark>今日售罄 · 明天恢复</mark>':button('taste:'+d.id,cart[d.id]?'修改口味':'选口味并加入餐袋','primary')}`)
@@ -845,10 +853,10 @@ function fields(d){
     <label>二级分类（可选）<input name="subCategory" maxlength="12" value="${esc(d.subCategory)}" placeholder="选择或填写细分"></label>
     ${select('difficulty','难度',difficulty,d.difficulty??(d.time<=15?'快手':d.time>45?'大工程':'进阶'))}<label>可以帮忙的步骤<input name="help" maxlength="100" placeholder="第 1 步洗菜、第 4 步摆盘" value="${esc(d.help)}"></label>
     ${select('heat','辣度',heat,d.heat)}<label>特色标签（最多 8 个，用逗号分隔）<input name="tags" value="${esc(d.tags?.join('，'))}" placeholder="低脂，快手菜，私房招牌"></label>
-    ${field('desc','简介',80)}${importedMediaHtml(d)}${coverChoices(d)}内置封面<div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!hasAutoCover&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
+    ${field('desc','简介',80)}${importedMediaHtml(d)}${coverChoices(d)}内置封面<label><input type="radio" name="pic" value="none" ${d.pic===null&&!d.coverUrl?'checked':''}> 清除封面</label><div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!hasAutoCover&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
     ${d.coverUrl?`<label class="original"><input type="radio" name="pic" value="custom" data-label="已选笔记原图" ${d.crop?'':'checked'}>${pic(d)} ${d.id?'保留原封面':'笔记原图'}</label>`:''}
     ${state.media?'<label>更换为照片<input type="file" accept="image/*" name="photo"></label>':''}
-    ${field('ingredients','食材和用量（如 鸡蛋 2 个）',1000,true)}${field('steps','制作步骤（每行一步，注明火候和时间）',5000,true)}
+    ${field('ingredients','食材和用量（如 鸡蛋 2 个）',1000,true)}${field('sauce','酱汁（选填）',500,true)}${field('steps','制作步骤（每行一步，注明火候和时间）',5000,true)}
     <p class="warn" role="status"></p>
     <label><input type="checkbox" name="active" ${d.active?'checked':''}> 在菜单上架</label>`
 }
@@ -878,7 +886,10 @@ async function payload(form,d){
   if(category.trim()==='全部')throw Error('请使用其他分类名称')
   let coverUrl=pic==='custom'?d.coverUrl:''
   if(pic==='crop'&&!photo?.size)coverUrl=d.crop.url??=await upload(d.crop.blob)
-  if(photo?.size)coverUrl=await upload(await compress(photo))
+  if(photo?.size){
+    if(!form.coverBlob)throw Error('请先确认封面裁剪')
+    coverUrl=await upload(form.coverBlob)
+  }
   if(pic?.startsWith('file:')&&!photo?.size){
     const file=photos[Number(pic.split(':')[1])]
     coverUrl=file.url??=await upload(file.blob)
@@ -894,7 +905,7 @@ async function payload(form,d){
     }
   }
   return {subCategory:form.elements.subCategory.value,difficulty:form.elements.difficulty.value,help:form.elements.help.value,heat:form.elements.heat.value,tags:labels,id:d.id,revision:d.revision,name,category,time:+time,desc,ingredients,steps,active:!!active,
-    pic:Number.isInteger(+pic)?+pic:d.pic,coverUrl,images:d.images||[],videoUrl:d.videoUrl||'',sourceType:d.sourceType,sourceUrl:d.sourceUrl}
+    builtin:!photo?.size&&Number.isInteger(+pic)&&(!!d.builtin||form.changedPic===true),sauce:form.elements.sauce.value,pic:pic==='none'?null:Number.isInteger(+pic)?+pic:d.pic??0,coverUrl,images:d.images||[],videoUrl:d.videoUrl||'',sourceType:d.sourceType,sourceUrl:d.sourceUrl}
 }
 async function saveDish(form){
   if(!validate(form))return tell('请补全后上架，或取消上架暂存')
@@ -921,7 +932,7 @@ function importer(link,source='',ai=false,fallback={}){
   const note=link||!!noteUrl(source)
   show(`<h2>${note?'小红书导入':'图片 / 正文导入'}</h2><form id="importer" data-link="${link}">
     <label>小红书分享链接或口令${link?'':'（选填）'}<textarea id="source" name="link" maxlength="16000" ${link?'required':''} placeholder="可粘贴完整分享文案和链接">${esc(source)}</textarea></label>
-    ${note?`<details class="shareGuide"><summary>从已登录的 Safari 分享菜谱</summary>
+    ${note?`<details class="shareGuide"><summary>推荐 · Safari 送到瑶瑶小厨</summary>
       <p>首次使用请<a href="/recipe.shortcut" download="送到瑶瑶小厨.shortcut">下载快捷指令</a>，打开下载文件并添加。按系统提示允许在该网页运行脚本。</p>
       <p>在 Safari 打开已登录的笔记详情，展开或选中菜谱文字，点「分享 → 送到瑶瑶小厨」。正文会带回小厨供你核对，不会发送登录信息。图片内的文字请用截图导入。</p>
       </details>`:''}
@@ -929,12 +940,12 @@ function importer(link,source='',ai=false,fallback={}){
     <div id="noteActions" ${note?'':'hidden'}>
       <p class="noteStatus" role="status">${esc(fallback.warning||'公开笔记可直接生成预览。遇到登录提示时，请在小红书完成验证。')}</p>
       <a id="openNote" target="_blank" rel="noopener noreferrer">去小红书登录 / 验证 ↗</a>
-      <a id="sameTab" target="_self" rel="noreferrer">在当前页验证，完成后点返回</a>
-      <small>请在小红书完成验证后复制正文或截图。返回时保留原链接，小厨无法读取小红书登录状态。</small>
+      <a id="sameTab" target="_self" rel="noreferrer">当前页打开 · 须手动返回</a>
+      <small>请手动切回小厨。直接跳转不会带回正文或登录状态，请使用 Safari 快捷指令、粘贴正文或上传截图。</small>
     </div>
     ${link?button('fallback','改用正文或截图','pill'):''}
     <div id="noteContent" ${link?'hidden':''}>
-      <div class="tools">${button('pasteNote','粘贴正文','pill')}${button('chooseNote','选择截图','pill')}</div>
+      <div class="tools">${button('pasteNote','一键粘贴剪贴板正文','pill')}${button('chooseNote','选择截图','pill')}</div>
       <label>菜谱正文 · 多道菜请分别以「菜名：」开头<textarea name="text" maxlength="12000" rows="5" placeholder="菜名：番茄炒蛋&#10;用时：10分钟&#10;食材：番茄 2 个、鸡蛋 3 个&#10;步骤：鸡蛋打散……">${esc(fallback.text)}</textarea></label>
       <label>相册或截图（最多 ${maxPhotos} 张）<input type="file" multiple accept="image/*" name="gallery"></label>
       <label>拍一张<input type="file" accept="image/*" capture="environment" name="camera"></label>
@@ -992,7 +1003,14 @@ function expandNote(){
   $('[data-act=retryNote]').hidden=!noteUrl(form.elements.link.value)
 }
 function backToNote(){
-  if(!awaitingNote||document.hidden||!modal.open||!$('#importer'))return
+  if(document.hidden||!state.role)return
+  if(!modal.open&&awaitingNote){
+    try{
+      const d=pendingNote(state.role)
+      if(d)importer(false,d.url,d.ai,{text:d.text,warning:'已恢复链接，请补充正文或截图。'})
+    }catch{forgetNote();modal.close();render()}
+  }
+  if(!awaitingNote||!$('#importer')||!$('.noteStatus'))return
   awaitingNote=false
   $('.noteStatus').textContent='继续导入 · 请粘贴笔记正文或选择截图。仅重试链接仍需笔记公开可读。'
   modal.scrollTop=0
@@ -1046,17 +1064,21 @@ async function parseForm(form,retry=false,framesOnly=false){
     msg.textContent='正在整理菜谱…'
     const r=await fetch(video?'/dish/parse-video':link?'/dish/parse-link':'/dish/parse-image',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({audio,text:link?'':b.text||'',link:b.link,images:photos.map(p=>p.data),ai:!!b.ai})})
+    if(link&&r.status===400){expandNote();$('.noteStatus').textContent='请检查分享链接';throw Error('链接无效，请粘贴完整分享链接或改用正文、截图。')}
     if(!r.ok)throw Error(r.status===413?'请分批导入，每批最多 12 道。':'请检查小红书链接和图片格式，或稍后再试')
     const result=await r.json()
     if(!modal.open||!form.isConnected)return
     if(result.fallback){
       if(retry){
         $('.noteStatus').textContent=result.warning
-        msg.textContent='公开链接仍不可读，已保留你填写的内容。'
+        msg.textContent='已保留输入，可直接补充正文或截图。'
         return
       }
-      const source=result.sourceUrl||b.link
-      return importer(false,source,!!b.ai,result)
+      expandNote()
+      form.elements.text.value ||= result.text||''
+      $('.noteStatus').textContent=result.warning
+      msg.textContent=''
+      return
     }
     if(!link&&b.ai&&result.warning?.includes('识别暂时不可用')){
       msg.textContent=video?'识别失败。请尝试仅抽帧，或取消勾选后补充文字。':'识别暂时不可用，已保留原文和图片。请稍后重试，或取消勾选后按正文分栏。'
@@ -1329,9 +1351,14 @@ document.addEventListener('toggle',e=>{
   if(e.target.matches?.('.shopping')&&e.target.isConnected)prepOpen=e.target.open
 },true)
 document.addEventListener('change',e=>{
-  const form=e.target.closest('.draft')
+  const form=e.target.closest('#dish,.draft')
+  if(form&&['pic','photo'].includes(e.target.name)){
+    form.querySelector('.cropEditor')?.remove()
+    form.coverBlob=null
+    if(e.target.name==='pic'){form.changedPic=true;if(form.elements.photo)form.elements.photo.value=''}
+    if(e.target.name==='photo'&&e.target.files[0])coverEditor(form,e.target.files[0]).catch(fail)
+  }
   if(form&&['pic','photo'].includes(e.target.name)&&form.querySelector('.coverPick')){
-    if(e.target.name==='pic')form.elements.photo.value=''
     const chosen=form.querySelector('[name=pic]:checked')
     const caption=form.querySelector('.coverPick b')
     caption.textContent=form.elements.photo.files.length?'将使用新上传的照片':chosen?.dataset.label||'已选内置封面'

@@ -29,3 +29,14 @@ test('import return state is temporary, scoped to current account and clearable'
   delete globalThis.window
   assert.equal(remember(),false)
 })
+
+test('damaged return state is cleared even when storage is unavailable',t=>{
+  t.after(()=>{delete globalThis.window})
+  let removed=0
+  globalThis.window={sessionStorage:{getItem:()=>'{',removeItem:()=>removed++}}
+  assert.equal(pendingNote('guest'),undefined)
+  assert.equal(removed,1)
+  Object.defineProperty(window,'sessionStorage',{get(){throw Error('unavailable')}})
+  assert.equal(pendingNote('guest'),undefined)
+  assert.equal(noteUrl('分享 https://xhslink.com/a?xsec_token=a%2Bb&x=1，复制'),'https://xhslink.com/a?xsec_token=a%2Bb&x=1')
+})

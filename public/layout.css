@@ -184,3 +184,28 @@ body:has(.top19){background:linear-gradient(165deg,#fffbed,transparent 390px),#f
 .timeline small{display:block;margin:6px 0}
 .timeline button{display:flex;margin-top:8px}
 .v19 section{scroll-margin-block:75px}
+
+body:has(dialog[open]){overflow:hidden}
+dialog[open]{position:fixed;inset:0;margin:auto;max-height:calc(92dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain;scroll-padding:24px}
+.cropEditor{padding:10px;background:#fcf9e3;border-radius:15px}
+.cropEditor canvas{width:100%;border-radius:12px;touch-action:none;cursor:move}
+.cropEditor input,.analytics progress{width:100%;accent-color:#769543}
+.analytics{overflow-wrap:anywhere}
+.numbers{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;font-size:13px}
+.numbers div{background:#edf6cf;border-radius:15px;padding:12px}
+.numbers strong{display:block;font-size:21px}
+.mix,.bars{display:flex;align-items:center;gap:10px}
+.analytics svg{stroke:none;height:auto}
+.analytics>svg{width:100%}
+.analytics h3{margin:18px 0 10px}
+.mix>svg{width:42%;flex:none;transform:rotate(-90deg);stroke-width:20;stroke-linecap:butt}
+.mix small svg{width:12px}
+.mix small{display:block}
+.bars{align-items:flex-start;text-align:center;gap:5px}
+.bars div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center}
+.bars svg{width:32px;height:90px}
+.bars small{font-size:11px}
+.festivalList label:has(:checked){background:#edf6cf;border-radius:10px}
+.festivalList [hidden]{display:none}
+.festivalList label{padding:7px}
+.festivalList{max-height:36dvh;overflow:auto}

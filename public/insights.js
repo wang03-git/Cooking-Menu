@@ -106,3 +106,43 @@ export async function poster(state,period){
   if(!blob)throw Error('生成失败')
   return new File([blob],'瑶瑶小厨-'+period+'.png',{type:'image/png'})
 }
+
+export function charts(s,esc){
+  const done=s.orders.filter(o=>o.status===2),top=insights(done).dishes
+  const {materials,pendingMaterials,lowStock,incompleteDishes}=s.counts
+  const prepared=s.shopping.filter(i=>i.ready).length
+  const metrics=[['累计出餐',done.length],['在售 / 总数',s.menu.filter(d=>d.active&&!d.soldOut).length+' / '+s.menu.length],
+    ['待备料',s.shopping.length-prepared],['低库存（含缺货）',lowStock],['缺货',s.stock.filter(i=>!i.qty).length],
+    ['已定价',materials?Math.round(100*(materials-pendingMaterials)/materials)+'%':'暂无物料']]
+  const colors=['#749548','#e6ad38','#cc7652','#759d91','#9583ae','#a8b758']
+  const groups=new Map()
+  for(const d of s.menu)groups.set(d.category,(groups.get(d.category)||0)+1)
+  let offset=0
+  const arcs=[...groups].map(([,count],i)=>{
+    const size=count/s.menu.length*100
+    const circle=`<circle cx="60" cy="60" r="46" pathLength="100" stroke="${colors[i%colors.length]}" stroke-dasharray="${size} 100" stroke-dashoffset="${-offset}"/>`
+    offset+=size
+    return circle
+  })
+  const days=Array(7).fill(0)
+  for(const o of done){
+    const day=6+Math.floor((o.date+28800000)/86400000)-s.day
+    if(day>=0&&day<7)days[day]++
+  }
+  const ratings=new Map()
+  for(const o of done)if(o.review?.rating)ratings.set(o.review.rating,(ratings.get(o.review.rating)||0)+1)
+  const max=Math.max(1,...days)
+  const points=days.map((n,i)=>[18+i*44,91-62*n/max])
+  const meter=(title,n,total)=>`<p>${title} · ${total?n+' / '+total:'暂无数据'}</p><progress max="${total||1}" value="${n}"></progress>`
+  return `<div class="analytics">
+    <div class="numbers">${metrics.map(([label,n])=>'<div>'+label+'<strong>'+n+'</strong></div>').join('')}</div>
+    <h3>菜单分类</h3>${groups.size?`<div class="mix"><svg viewBox="0 0 120 120" fill="none" stroke-width="20" aria-hidden="true">${arcs.join('')}</svg><div>${[...groups].map(([k,n],i)=>`<small><svg viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5" fill="${colors[i%colors.length]}"/></svg> ${esc(k)} · ${n} 道</small>`).join('')}</div></div>`:'还没有菜品'}
+    <h3>常点菜品 · 单数</h3>${top.length?`<div class="bars">${top.map(d=>`<div><b>${d.count}</b><svg viewBox="0 0 32 90" aria-hidden="true"><rect y="${90-90*d.count/top[0].count}" width="32" height="${90*d.count/top[0].count}" rx="4" fill="#99bb57"/></svg><small>${esc(d.name)}</small></div>`).join('')}</div>`:'还没有完成的订单'}
+    <h3>近七天完成订单 · 按下单日</h3>
+    <svg viewBox="0 0 300 120" role="img" aria-label="近七天完成订单 ${days.join('、')}"><polyline points="${points.join(' ')}" fill="none" stroke="#749548" stroke-width="3"/>
+    ${points.map(([x,y],i)=>`<circle cx="${x}" cy="${y}" r="4" fill="#e6ad38"/><g font-size="11" text-anchor="middle" fill="#324729"><text x="${x}" y="${y-10}">${days[i]}</text><text x="${x}" y="115">${new Date((s.day+i-6)*86400000).toISOString().slice(5,10)}</text></g>`).join('')}</svg>
+    ${meter('备料已齐',prepared,s.shopping.length)}${meter('菜谱完整',s.menu.length-incompleteDishes,s.menu.length)}
+    ${[...ratings].map(([rating,n])=>meter(esc(rating),n,done.length)).join('')}
+    ${s.stock.length?'':'<p>尚未登记库存</p>'}
+  </div>`
+}

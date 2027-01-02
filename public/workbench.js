@@ -4,7 +4,7 @@ import {events,normalize} from './quantities.js'
 const date=day=>new Date(day*86400000).toISOString().slice(0,10)
 const units=['克','g','kg','斤','ml','L','个','颗','勺','份','瓶','袋']
 const unitList='<datalist id="units">'+units.map(u=>'<option>'+u+'</option>').join('')+'</datalist>'
-export function workbench({state,esc,show,post,tell,select,modal}){
+export function workbench({state,matches,esc,show,post,tell,select,modal}){
   const $=s=>modal.querySelector(s)
   const input=(key,label,value='',attrs='')=>`<label>${label}<input name="${key}" value="${esc(value)}" ${attrs}></label>`
   const num=(key,label,value,optional=false)=>input(key,label,value,`type="number" step="any" min="0" max="100000000" ${optional?'':'required'}`)
@@ -82,8 +82,30 @@ export function workbench({state,esc,show,post,tell,select,modal}){
   function festival(){
     const p=state.festival
     show(`<h2>限定菜单</h2>${action('dates','纪念日提醒')}<form>${select('theme','主题',events,p.theme)}${input('title','横幅寄语',p.title,'maxlength="48"')}
-      <h3>精选菜品</h3><p>选「日常」可关闭专题。</p>${choices(p.ids)}${submit('保存限定菜单')}</form>`)
-    bind((b,f)=>post('festival',{...b,ids:ids(f),revision:p.revision}))
+      <h3>精选菜品</h3><p>选「日常」可关闭专题。</p>
+      <div class="pair">${input('search','搜索菜品','','placeholder="菜名、食材、拼音"')}<label>分类<select name="category"><option value="">全部</option>${state.catalog.categories.map(n=>'<option>'+esc(n)+'</option>').join('')}</select></label></div>
+      <div id="selected"></div><div class="festivalList"></div>${submit('保存限定菜单')}</form>`)
+    const chosen=new Set(p.ids.filter(id=>state.menu.some(d=>d.id===id&&d.active)))
+    const list=$('.festivalList'),category=$('[name=category]'),search=$('[name=search]')
+    function refresh(){
+      const rows=state.menu.filter(d=>(!category.value||d.category===category.value)&&matches(d,search.value))
+      const scroll=list.scrollTop
+      list.innerHTML=rows.map((d,i)=>`${rows[i-1]?.category!==d.category?'<h4>'+esc(d.category)+'</h4>':''}
+        <label><input type="checkbox" value="${d.id}" ${chosen.has(d.id)?'checked':''} ${d.active?'':'disabled'}>
+        ${esc(d.name)} · ${esc(d.subCategory)} ${!d.active?'草稿':d.soldOut?'今日售罄':'已上架'}</label>`).join('')||'暂无匹配菜品'
+      list.scrollTop=scroll
+      $('#selected').innerHTML='已选 '+chosen.size+' 道 '+state.menu.filter(d=>chosen.has(d.id)).map(d=>`<button type="button" class="pill" value="${d.id}">${esc(d.name)} ×</button>`).join('')
+    }
+    list.onchange=e=>{
+      const el=e.target
+      if(el.checked)chosen.add(+el.value)
+      else chosen.delete(+el.value)
+      refresh()
+    }
+    $('#selected').onclick=e=>{if(e.target.matches('button')){chosen.delete(+e.target.value);refresh()}}
+    search.oninput=category.onchange=refresh
+    refresh()
+    bind(b=>post('festival',{theme:b.theme,title:b.title,ids:[...chosen],revision:p.revision}))
   }
   let monday=state.day-(state.day+3)%7,meals,revision,dirty=false
   function week(shift=0,keep=false){
@@ -111,7 +133,7 @@ export function workbench({state,esc,show,post,tell,select,modal}){
   async function backup(format){
     const data=await get('backup')
     const json=JSON.stringify(data,null,2)
-    const readable=['# 瑶瑶小厨',data.exportedAt,'## 菜谱',...data.menu.map(d=>`### ${d.name}\n\n${d.ingredients}\n\n${d.steps}`),'## 订单',...data.orders.map(o=>'### #'+o.id+' · '+new Date(o.date).toLocaleDateString()+'\n\n'+o.items.map(i=>i.name+' × '+i.qty).join('、'))]
+    const readable=['# 瑶瑶小厨',data.exportedAt,'## 菜谱',...data.menu.map(d=>`### ${d.name}\n\n${d.ingredients}\n\n${d.sauce?'酱汁 · '+d.sauce+'\n\n':''}${d.steps}`),'## 订单',...data.orders.map(o=>'### #'+o.id+' · '+new Date(o.date).toLocaleDateString()+'\n\n'+o.items.map(i=>i.name+' × '+i.qty).join('、'))]
     const file=new Blob([format==='json'?json:readable.join('\n\n')+'\n\n## 完整记录\n\n'+json.split('\n').map(l=>'    '+l).join('\n')],{type:'text/plain;charset=utf-8'})
     const a=document.createElement('a')
     a.download='瑶瑶小厨-'+date(state.day)+'.'+format

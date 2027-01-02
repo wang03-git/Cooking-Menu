@@ -2,7 +2,7 @@
 // Never read a third-party session or track whether verification succeeded.
 export function noteUrl(value){
   const link=String(value??'').match(/https?:\/\/[^\s，。！、）)】"<>]+/i)?.[0]?.replace(/^http:/i,'https:')
-  if(!link||link.length>2048)return ''
+  if(!link||/[\x00-\x1f]/.test(link)||link.length>2048)return ''
   try{
     const u=new URL(link)
     const allowed=['xhslink.com','xiaohongshu.com'].some(d=>u.hostname===d||u.hostname.endsWith('.'+d))
@@ -27,7 +27,7 @@ export function rememberNote(role,link,text,ai){
 export function pendingNote(role){
   try{
     const d=JSON.parse(window.sessionStorage.getItem(slot))
-    if(d&&role&&d.role===role&&d.until>Date.now()&&noteUrl(d.url)===d.url&&d.url&&typeof d.text==='string')return d
+    if(d&&role&&d.role===role&&d.until>Date.now()&&noteUrl(d.url)===d.url&&d.url&&typeof d.text==='string'&&d.text.length<=12000&&typeof d.ai==='boolean'&&Number.isFinite(d.until))return d
   }catch{}
   forgetNote()
 }

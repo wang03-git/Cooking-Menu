@@ -24,17 +24,19 @@ export function safeLink(value,images=false){
   }catch{return false}
 }
 
-function isSafeRedirect(raw){
-  try{
-    const u=new URL(raw)
-    if((u.protocol!=='https:'&&u.protocol!=='http:')||u.username||u.password)return false
-    const host=u.hostname.toLowerCase()
-    if(!host||host==='localhost'||host.endsWith('.local')||host.endsWith('.internal'))return false
-    if(/^\d+\.\d+\.\d+\.\d+$/.test(host)||host.startsWith('['))return false
-    return true
-  }catch{return false}
+export function validCookie(value){
+  return typeof value==='string'&&value.length<=8192&&!/[^\x20-\x7e]/.test(value)
 }
-
+function bounded(response,max){
+  if(Number(response.headers.get('content-length'))>max){response.body?.cancel();throw 413}
+  if(!response.body)return null
+  let bytes=0
+  return response.body.pipeThrough(new TransformStream({transform(chunk,controller){
+    bytes+=chunk.byteLength
+    if(bytes>max)throw 413
+    controller.enqueue(chunk)
+  }}))
+}
 function decodeHtml(s){
   if(!s)return ''
   return s
@@ -45,7 +47,7 @@ function decodeHtml(s){
     .replace(/&#39;|&apos;/g,"'")
     .replace(/&#x2[fF];/g,'/')
     .replace(/&#10;/g,'\n')
-    .replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(Number(n)))
+    .replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(+n<=0x10ffff?+n:0xfffd))
 }
 
 function unescapeJsonUrl(s){
@@ -72,7 +74,7 @@ function sanitizeJsObjectToJson(src){
       out+='null';i+=6;continue
     }
     if(/[A-Za-z_$]/.test(ch)&&!/[A-Za-z0-9_$]/.test(src[i-1]||'')){
-      const m=src.slice(i).match(/^(undefined|NaN|Infinity)(?![A-Za-z0-9_$])/)
+      const m=src.slice(i,i+10).match(/^(undefined|NaN|Infinity)(?![A-Za-z0-9_$])/)
       if(m){
         let j=i+m[1].length
         while(j<src.length&&/\s/.test(src[j]))j++
@@ -128,7 +130,7 @@ function pickNote(state,url){
         return entry.note
     }
   }
-  for(const c of [state.noteData?.data?.noteData,state.noteData?.noteData,state.note?.note]){
+  for(const c of [state.note?.noteDetail?.note,state.note?.noteDetail,state.data?.note,state.noteData?.data?.noteData,state.noteData?.data?.note,state.noteData,state.note,state.noteData?.noteData,state.note?.note]){
     if(c&&typeof c==='object'&&(c.title||c.desc||c.imageList?.length||c.images?.length||c.video))return c
   }
   return null
@@ -286,17 +288,24 @@ function getSetCookies(headers){
 export async function fetchXhsNote(link,{ua=DESKTOP_UA,cookie=''}={},fetchImpl){
   const doFetch=fetchImpl||globalThis.fetch
   const signal=AbortSignal.timeout(8000)
-  let current=link,jar=String(cookie||'').trim()
+  let current=link,jar=''
+  if(!validCookie(cookie))throw 400
   for(let i=0;i<6;i++){
     if(!safeLink(current,false))throw 400
-    if(/^\/(?:website-login|login|captcha)(?:\/|$)/i.test(new URL(current).pathname))throw 403
+    const path=new URL(current).pathname
+    if(/^\/(?:captcha|404\/sec_)/i.test(path))throw 'blocked_captcha'
+    if(/^\/(?:website-login|login)(?:\/|$)/i.test(path))throw 'login_required'
     const headers={
       'User-Agent':ua,
       'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
       'Accept-Language':'zh-CN,zh;q=0.9,en;q=0.8',
       'Referer':'https://www.xiaohongshu.com/'
     }
-    if(jar)headers.Cookie=jar
+    if(jar&&!validCookie(jar))throw 400
+    const trusted=/(^|\.)xiaohongshu\.com$/.test(new URL(current).hostname)
+    const sent=trusted?mergeCookies(cookie,jar.split('; ')):jar
+    if(!validCookie(sent))throw 400
+    if(sent)headers.Cookie=sent
     const response=await doFetch(current,{headers,redirect:'manual',signal})
     jar=mergeCookies(jar,getSetCookies(response.headers))
     if(response.status>=300&&response.status<400&&response.headers.has('location')){
@@ -304,8 +313,8 @@ export async function fetchXhsNote(link,{ua=DESKTOP_UA,cookie=''}={},fetchImpl){
       current=new URL(response.headers.get('location'),current).href
       continue
     }
-    if(!response.ok)throw response.status
-    const html=await response.text()
+    if(!response.ok){await response.body?.cancel();throw response.status}
+    const html=await new Response(bounded(response,3*1024*1024)).text()
     const metaRefresh=html.match(/<meta[^>]+http-equiv=["']?refresh["']?[^>]+content=["'][^"']*url=([^"'\s>]+)/i)?.[1]
     if(metaRefresh&&/xhslink\.com/i.test(new URL(current).hostname)){
       const next=new URL(decodeHtml(metaRefresh),current).href
@@ -317,8 +326,11 @@ export async function fetchXhsNote(link,{ua=DESKTOP_UA,cookie=''}={},fetchImpl){
 }
 
 export async function resolveXhsNote(link,env={},fetchImpl){
-  const cookie=String(env.XHS_COOKIE||'').trim()
-  const first=await fetchXhsNote(link,{ua:DESKTOP_UA,cookie},fetchImpl)
+  const cookie=env.XHS_COOKIE||''
+  const first=await fetchXhsNote(link,{ua:DESKTOP_UA,cookie},fetchImpl).catch(e=>{
+    if(e!==403)throw e
+    return {html:'',finalUrl:link,denied:true}
+  })
   let parsed=parseXhsNoteHtml(first.html,first.finalUrl)
 
   if(!parsed.images.length&&!parsed.video&&(parsed.blocked||!parsed.text)){
@@ -332,8 +344,8 @@ export async function resolveXhsNote(link,env={},fetchImpl){
     }
   }
 
-  if(parsed.blocked&&!parsed.images.length&&!parsed.video)throw 403
-  if(!parsed.text&&!parsed.images.length&&!parsed.video)throw 502
+  if(parsed.blocked||first.denied&&!parsed.text&&!parsed.images.length&&!parsed.video)throw 'login_required'
+  if(!parsed.text&&!parsed.images.length&&!parsed.video)throw new URL(first.finalUrl).searchParams.has('xsec_token')?'empty_state':'missing_token'
   return parsed
 }
 
@@ -363,7 +375,7 @@ export async function proxyMediaRequest(rawUrl,{method='GET',range=''}={},fetchI
     if(res.status>=300&&res.status<400&&res.headers.has('location')){
       await res.body?.cancel()
       const next=new URL(res.headers.get('location'),current).href
-      if(!isSafeRedirect(next))throw 403
+      if(!next.startsWith('https://')||!safeLink(next,true))throw 403
       current=next
       continue
     }
@@ -371,8 +383,9 @@ export async function proxyMediaRequest(rawUrl,{method='GET',range=''}={},fetchI
   }
 
   if(!res||(res.status!==200&&res.status!==206)){
+    await res?.body?.cancel()
     const err=new Error('upstream_media_error')
-    err.status=res?.status||502
+    err.status=res?.status>=400?res.status:502
     throw err
   }
 
@@ -380,7 +393,7 @@ export async function proxyMediaRequest(rawUrl,{method='GET',range=''}={},fetchI
   if(type==='application/octet-stream'||type==='binary/octet-stream'||!type){
     type=fallbackContentType(current)
   }
-  if(!type.startsWith('image/')&&!type.startsWith('video/'))throw 502
+  if(!/^(image\/(jpeg|jpg|png|webp|gif|avif|heic)|video\/(mp4|webm|quicktime|x-m4v))$/.test(type)){await res.body?.cancel();throw 502}
 
   const outHeaders=new Headers()
   outHeaders.set('Content-Type',type)
@@ -391,10 +404,11 @@ export async function proxyMediaRequest(rawUrl,{method='GET',range=''}={},fetchI
     const v=res.headers.get(name)
     if(v)outHeaders.set(name,v)
   }
-  return new Response(method==='HEAD'?null:res.body,{status:res.status,headers:outHeaders})
+  return new Response(method==='HEAD'?null:bounded(res,64*1024*1024),{status:res.status,headers:outHeaders})
 }
 
-export async function proxyDishMedia(params,{method='GET',range='',env={},getDish,saveDish,fetchImpl}={}){
+const refreshing=new Map()
+async function proxyDishMediaInner(params,{method='GET',range='',env={},getDish,saveDish,fetchImpl}={}){
   const rawUrl=params.get('url')||''
   try{
     return await proxyMediaRequest(rawUrl,{method,range},fetchImpl)
@@ -410,10 +424,52 @@ export async function proxyDishMedia(params,{method='GET',range='',env={},getDis
     const matches=kind==='video'?normalizeMediaUrl(dish.videoUrl)===normRaw:normalizeMediaUrl(dish.images?.[idx])===normRaw
     if(!matches)throw err
 
-    const fresh=await resolveXhsNote(dish.sourceUrl,env,fetchImpl)
+    const key=dish.id+':'+dish.sourceUrl
+    if(!refreshing.has(key))refreshing.set(key,resolveXhsNote(dish.sourceUrl,env,fetchImpl).then(async fresh=>{
+      if(saveDish)await saveDish(dish,fresh)
+      return fresh
+    }).finally(()=>refreshing.delete(key)))
+    const fresh=await refreshing.get(key)
     const nextUrl=kind==='video'?fresh.video:(fresh.images?.[idx]||fresh.images?.[0])
     if(!nextUrl)throw err
-    if(saveDish)await saveDish(dish,fresh)
     return await proxyMediaRequest(nextUrl,{method,range},fetchImpl)
   }
+}
+
+const previews=new Map()
+export function allowPreview(session,result){
+  for(const [key,row] of previews)if(row.until<Date.now())previews.delete(key)
+  if(result.drafts)previews.set(session,{until:Date.now()+1800000,urls:new Set(result.drafts.flatMap(d=>[...d.images,d.videoUrl]))})
+  return result
+}
+let active=0
+export async function proxyDishMedia(params,options){
+  const raw=params.get('url'),id=Number(params.get('dish'))
+  if(!safeLink(raw,true))throw 400
+  const preview=previews.get(options.session)
+  const dish=Number.isSafeInteger(id)&&id>0&&await options.getDish(id)
+  if(!(preview?.until>Date.now()&&preview.urls.has(raw))&&
+     !(dish&&(dish.videoUrl===raw||dish.images?.includes(raw)))&&!options.historical?.(id,raw))throw 403
+  if(options.authorizeOnly)return new Response(null,{status:204})
+  return limitedStream(()=>proxyDishMediaInner(params,options))
+}
+export async function limitedStream(open){
+  if(active>=10)throw 429
+  active++
+  let released=false
+  const release=()=>{if(!released){released=true;active--}}
+  try{
+    const response=await open()
+    if(!response.body){release();return response}
+    const reader=response.body.getReader()
+    reader.closed.then(release,release)
+    return new Response(new ReadableStream({
+      async pull(controller){
+        const {done,value}=await reader.read()
+        if(done)controller.close()
+        else controller.enqueue(value)
+      },
+      cancel(reason){return reader.cancel(reason)}
+    }),{status:response.status,headers:response.headers})
+  }catch(e){release();throw e}
 }

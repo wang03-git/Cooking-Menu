@@ -97,7 +97,7 @@ async function exercise(url,guest,chef){
   const batch=await fetch(url+'dish/batch',{method:'POST',headers:{origin:new URL(url).origin,cookie:g,'content-type':'application/json'},
     body:JSON.stringify({items:[{...draft,active:false},draft,null,{...draft,ingredients:'青菜 2 把'}]})})
   assert.deepEqual((await batch.json()).map(r=>r.ok),[true,false,false,true])
-  const [fresh,inactive]=(await manage()).menu
+  const [inactive,fresh]=(await manage()).menu.filter(d=>d.name==='青菜')
   assert.equal(inactive.recipeStatus,'incomplete')
   assert.equal(fresh.createdByRole,'guest')
   assert.equal(fresh.ingredientsList[0].amount,'2')
@@ -128,7 +128,7 @@ async function exercise(url,guest,chef){
   const layout={categories:groups,ids,revision:admin.catalog.revision}
   await post('catalog',layout,c)
   await post('catalog',layout,g,409)
-  assert.deepEqual((await manage()).menu.map(d=>d.id),ids)
+  assert.deepEqual((await manage()).menu.map(d=>d.id),admin.menu.map(d=>d.id))
   assert.equal((await read(c)).catalog.categories.at(-1),'备用')
   const dish=(await read(g)).menu[0]
   const stock={id:dish.id,revision:dish.revision,soldOut:true}
@@ -176,6 +176,7 @@ async function exercise(url,guest,chef){
   assert.equal(imported.sourceUrl,undefined)
   assert.equal((await fetch(url+'media/proxy?url=https://sns-webpic-qc.xhscdn.com/a.jpg')).status,401)
   assert.equal((await fetch(url+'media/proxy?url=https://evil.com/a.jpg',{headers:{cookie:g}})).status,400)
+  assert.equal((await fetch(url+'media/proxy?dish='+imported.id+'&url=https://sns-webpic-qc.xhscdn.com/unlisted.jpg',{headers:{cookie:g}})).status,403)
   await post('wish',{name:'蒸蛋'},g)
   await post('wish',{id:1,status:'安排中',revision:0},c)
   await post('dish/wish',{id:1,revision:1},c)

@@ -5,7 +5,7 @@ import {suggest} from './pantry.js'
 import {notify,pushEvent,pushSettings,clean} from './cloud.js'
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
-import {proxyDishMedia} from './xhs.js'
+import {proxyDishMedia,allowPreview,limitedStream,proxyMediaRequest} from './xhs.js'
 import {DurableObject} from 'cloudflare:workers'
 import {accountRole} from './accounts.js'
 import menu from './menu.js'
@@ -19,12 +19,28 @@ const cookie=(id,seconds)=>`__Host-kitty=${id}; Secure; HttpOnly; SameSite=Stric
 const digest=async value=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
 
 export default {
-  fetch(request,env){
+  async fetch(request,env){
     const url=new URL(request.url)
     if(!paths.has(url.pathname)&&!mediaPath.test(url.pathname))return new Response('Not found',{status:404})
     if(request.method==='POST' && request.headers.get('Origin')!==url.origin)
       return respond({},403)
-    return env.KITCHEN.getByName('couple').fetch(request)
+    const kitchen=env.KITCHEN.getByName('couple')
+    if(url.pathname!=='/media/proxy'||!['GET','HEAD'].includes(request.method))return kitchen.fetch(request)
+    // Authorize in storage, but stream ordinary media directly from the edge.
+    const checkRequest=new Request(request)
+    checkRequest.headers.set('X-Kitchen-Authorize','1')
+    const permission=await kitchen.fetch(checkRequest)
+    if(permission.status!==204)return permission
+    try{
+      return await limitedStream(()=>proxyMediaRequest(url.searchParams.get('url'),{method:request.method,range:request.headers.get('Range')}))
+    }catch(error){
+      if([403,404,410].includes(error?.status)&&url.searchParams.has('dish')){
+        const retry=new Request(request)
+        retry.headers.delete('X-Kitchen-Authorize')
+        return kitchen.fetch(retry)
+      }
+      return respond({},typeof error==='number'?error:502)
+    }
   }
 }
 
@@ -52,18 +68,20 @@ export class Kitchen extends DurableObject {
     const dishes=list('dish','ASC')
     return {...meta,votes:list('vote','ASC'),catalog:list('catalog','ASC')[0],menu:[...dishes.slice(menu.length).reverse(),...dishes.slice(0,menu.length)],orders:list('order','DESC')}
   }
-  async login(b){
+  async login(b,ip){
     const passwords={guest:this.env.GUEST_PASSWORD,chef:this.env.CHEF_PASSWORD}
     check(Object.values(passwords).every(p=>p?.length>=8),503)
     const role=accountRole(b.username,this.env)
     check(role&&typeof b.password==='string',401)
     const [given,expected]=await Promise.all([digest(b.password),digest(passwords[role])])
     const now=Date.now()
-    const row=this.sql.exec('SELECT since,n FROM failures WHERE role=?',role).toArray()[0]
+    const bucket=role+':'+ip
+    this.sql.exec('DELETE FROM failures WHERE since<=?',now-60000)
+    const row=this.sql.exec('SELECT since,n FROM failures WHERE role=?',bucket).toArray()[0]
     const window=row&&now-row.since<60000?row:{since:now,n:0}
     check(window.n<12,429)
     if(!crypto.subtle.timingSafeEqual(given,expected)){
-      this.sql.exec('INSERT OR REPLACE INTO failures VALUES(?,?,?)',role,window.since,window.n+1)
+      this.sql.exec('INSERT OR REPLACE INTO failures VALUES(?,?,?)',bucket,window.since,window.n+1)
       return respond({},401)
     }
     this.sql.exec('DELETE FROM sessions WHERE expires<=?',now)
@@ -95,7 +113,7 @@ export class Kitchen extends DurableObject {
         check(Number(req.headers.get('Content-Length')??Infinity)<=(path==='/restore'?5000000:path.startsWith('/dish/parse-')?maxImportBytes:path==='/dish/batch'?400000:64000),413)
         b=await req.json()
         check(b&&typeof b==='object')
-        if(path==='/login')return await this.login(b)
+        if(path==='/login')return await this.login(b,req.headers.get("CF-Connecting-IP")||"local")
         if(path==='/logout'){
           this.sql.exec('DELETE FROM sessions WHERE token=?',token)
           return respond({ok:true},200,cookie('',0))
@@ -119,6 +137,8 @@ export class Kitchen extends DurableObject {
       if((req.method==='GET'||req.method==='HEAD')&&path==='/media/proxy'){
         check(role,401)
         return await proxyDishMedia(url.searchParams,{
+          authorizeOnly:req.headers.get('X-Kitchen-Authorize')==='1',
+          session:token,historical:(id,raw)=>id&&this.read(this.meta()).orders.some(o=>o.items.some(d=>d.id===id&&(d.videoUrl===raw||d.images?.includes(raw)))),
           method:req.method,
           range:req.headers.get('Range')||'',
           env:this.env,
@@ -131,6 +151,7 @@ export class Kitchen extends DurableObject {
               const row=this.sql.exec("SELECT body FROM records WHERE kind='dish' AND id=?",dish.id).toArray()[0]
               if(!row)return
               const target=JSON.parse(row.body)
+              if(target.revision!==dish.revision)return
               target.images=fresh.images
               target.videoUrl=fresh.video||''
               this.put('dish',target)
@@ -149,7 +170,10 @@ export class Kitchen extends DurableObject {
         await this.env.MEDIA.put(key,bytes,{httpMetadata:{contentType:imageType(bytes)}})
         return respond({coverUrl:'/media/'+key})
       }
-      if(path.startsWith('/dish/parse-'))return respond(await parseDrafts(this.env,b,path==='/dish/parse-link',dictionary(this.read(this.meta())),path==='/dish/parse-video'))
+      if(path.startsWith('/dish/parse-')){
+        const result=allowPreview(token,await parseDrafts(this.env,b,path==='/dish/parse-link',dictionary(this.read(this.meta())),path==='/dish/parse-video'))
+        return respond(result,result.reason==='invalid_url'?400:200)
+      }
       if(path==='/notify')return respond(await pushSettings(this.ctx.storage,role,b))
       if(path==='/cleanup'){
         check(role==='chef',403)

@@ -39,3 +39,9 @@ test('Safari visible body, image-only notes, untrusted locations and oversized t
   assert.equal(readShare('#recipe=%FF').url,undefined)
   assert.equal(readShare(''),null)
 })
+
+test('manual Safari return prefers selected text and strips query and fragment',()=>{
+  const item=share('酱汁：生抽 少许','无关文字',url+'?xsec_token=discard#fragment')
+  assert.equal(item.url,url)
+  assert.equal(item.text,'酱汁：生抽 少许')
+})

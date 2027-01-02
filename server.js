@@ -5,7 +5,7 @@ import {privateData} from './studio.js'
 import {suggest} from './pantry.js'
 import {maxImportBytes} from './public/import-limits.js'
 import {mediaPath,imageType,parseDrafts} from './imports.js'
-import {proxyDishMedia} from './xhs.js'
+import {proxyDishMedia,allowPreview} from './xhs.js'
 import {dictionary,change,check,visible} from './kitchen.js'
 import {createServer} from 'node:http'
 import {DatabaseSync} from 'node:sqlite'
@@ -28,11 +28,11 @@ const read=()=>JSON.parse(db.prepare('SELECT body FROM kitchen').get().body)
 const sessions=new Map(), attempts=new Map()
 const hash=value=>createHash('sha256').update(value).digest()
 const assets=new Map(readdirSync('public',{recursive:true,withFileTypes:true}).filter(d=>d.isFile()).map(d=>relative('public',join(d.parentPath,d.name))).map(file=>['/'+file,readFileSync('public/'+file)]))
-const types={shortcut:'application/octet-stream',html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
+const types={svg:'image/svg+xml',shortcut:'application/octet-stream',html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https:; frame-ancestors 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   function send(data,status=200){
     res.writeHead(status,{'Content-Type':'application/json'})
     res.end(JSON.stringify(data))
@@ -66,13 +66,14 @@ const server=createServer(async(req,res)=>{
       check(role,401)
       const u=new URL(req.url,'http://localhost')
       const out=await proxyDishMedia(u.searchParams,{
+        session:token,historical:(id,url)=>id&&read().orders.some(o=>o.items.some(d=>d.id===id&&(d.videoUrl===url||d.images?.includes(url)))),
         method:req.method,
         range:req.headers.range||'',
         env,
         getDish:id=>read().menu.find(d=>d.id===id),
         saveDish:(dish,fresh)=>{
           const s=read(),target=s.menu.find(d=>d.id===dish.id)
-          if(target){
+          if(target&&target.revision===dish.revision){
             target.images=fresh.images
             target.videoUrl=fresh.video||''
             s.version++
@@ -85,10 +86,11 @@ const server=createServer(async(req,res)=>{
       res.writeHead(out.status,hdrs)
       if(req.method==='HEAD'||!out.body)return res.end()
       const stream=Readable.fromWeb(out.body)
-      req.on('close',()=>stream.destroy())
+      res.on('close',()=>stream.destroy())
+      stream.on('error',()=>res.destroy())
       return stream.pipe(res)
     }
-    check(req.headers.origin==='http://'+req.headers.host||req.headers.origin==='https://'+req.headers.host,403)
+    check(env.ALLOWED_ORIGIN?req.headers.origin===env.ALLOWED_ORIGIN:req.headers.origin==='http://'+req.headers.host||req.headers.origin==='https://'+req.headers.host,403)
     if(req.method==='POST'&&path==='/media/upload'){
       check(role,401)
       const chunks=[]
@@ -109,10 +111,12 @@ const server=createServer(async(req,res)=>{
     if(path==='/login'){
       if(!demo)b.role=accountRole(b.username,env)
       check(['chef','guest'].includes(b.role),401)
-      const now=Date.now(), recent=(attempts.get(b.role)||[]).filter(t=>now-t<60000)
+      const bucket=b.role+':'+req.socket.remoteAddress,now=Date.now()
+      for(const [k,times] of attempts)if(now-times.at(-1)>=60000)attempts.delete(k)
+      const recent=(attempts.get(bucket)||[]).filter(t=>now-t<60000)
       check(recent.length<12,429)
       if(!demo&&!timingSafeEqual(hash(String(b.password)),hash(passwords[b.role]))){
-        attempts.set(b.role,[...recent,now])
+        attempts.set(bucket,[...recent,now])
         throw 401
       }
       for(const [id,s] of sessions)if(s.until<=now)sessions.delete(id)
@@ -124,7 +128,10 @@ const server=createServer(async(req,res)=>{
       res.setHeader('Set-Cookie','kitty=; Path=/; Max-Age=0')
     }else{
       check(role,401)
-      if(path==='/dish/parse-video'||path==='/dish/parse-image'||path==='/dish/parse-link')return send(await parseDrafts(env,b,path==='/dish/parse-link',dictionary(read()),path==='/dish/parse-video'))
+      if(path==='/dish/parse-video'||path==='/dish/parse-image'||path==='/dish/parse-link'){
+        const result=allowPreview(token,await parseDrafts(env,b,path==='/dish/parse-link',dictionary(read()),path==='/dish/parse-video'))
+        return send(result,result.reason==='invalid_url'?400:200)
+      }
       const restore=path==='/restore'?await prepareRestore(role,token,b):null
       const s=read()
       if(path==='/suggest')return send(await suggest(s.menu,b,env))

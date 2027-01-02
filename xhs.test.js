@@ -156,3 +156,39 @@ test('proxyMediaRequest supports Range 206, blocks untrusted URLs, and proxyDish
   assert.equal(updated.video, 'https://sns-video-bd.xhscdn.com/fresh.mp4')
   assert.deepEqual(updated.images, ['https://sns-webpic-qc.xhscdn.com/new.jpg'])
 })
+
+test('only HTTPS media redirects, bounded public HTML and session-scoped previews',async()=>{
+  const url='https://img.xhscdn.com/cover.jpg'
+  for(const location of ['https://example.com/','http://img.xhscdn.com/test']){
+    await assert.rejects(proxyMediaRequest(url,{},async()=>new Response('',{status:302,headers:{location}})),e=>e===403)
+  }
+  await assert.rejects(proxyDishMedia(new URLSearchParams({url}),{}),e=>e===403)
+  await assert.rejects(resolveXhsNote('https://xhslink.com/a',{},async()=>new Response(new Uint8Array(3145729))),e=>e===413)
+})
+
+test('public note retries once and keeps parameters, emoji and sanitised reason codes',async t=>{
+  const seen=[]
+  const link='https://www.rednote.com/explore/demo?xsec_token=example&source=share'
+  const result=await resolveXhsNote(link,{},async url=>{
+    seen.push(url)
+    return seen.length===1?new Response('',{status:403}):new Response('<meta property="og:title" content="&#127859;">')
+  })
+  assert.equal(result.text,'🍳')
+  assert.equal(seen.length,2)
+  assert.equal(new URL(seen[1]).search,new URL(link).search)
+  const body={link,text:'',images:[]}
+  for(const cookie of ['bad\nvalue','a'.repeat(8193)])await assert.rejects(parseDrafts({},{...body,cookie},true),e=>e===400)
+  let kind
+  t.mock.method(globalThis,'fetch',async()=>{
+    if(kind==='timeout')throw new DOMException('timeout','TimeoutError')
+    return new Response('')
+  })
+  for(const [path,reason] of [['/login','login_required'],['/404/sec_test','blocked_captcha'],['/explore/a','missing_token'],['/explore/a?xsec_token=abc','empty_state']]){
+    const r=await parseDrafts({XHS_COOKIE:'private-value'},{...body,link:'https://www.rednote.com'+path},true)
+    assert.equal(r.reason,reason)
+    assert.ok(!JSON.stringify(r).includes('private-value'))
+  }
+  kind='timeout'
+  assert.equal((await parseDrafts({},body,true)).reason,'fetch_timeout')
+  assert.equal((await parseDrafts({},{...body,link:'oops'},true)).reason,'invalid_url')
+})

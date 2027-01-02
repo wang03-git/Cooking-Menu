@@ -1,6 +1,6 @@
 // Only public modules may enter this cache. Never intercept an API call.
-const cacheName='yaoyao-static-2.1'
-const modules=['/app.js?v=2.1','/style.css?v=2.1','/layout.css?v=2.1',
+const cacheName='yaoyao-static-2.3'
+const modules=['/empty.svg','/app.js?v=2.3','/style.css?v=2.3','/layout.css?v=2.3',
   '/views/menu.js','/views/orders.js','/views/chef.js','/views/import.js','/views/manage.js',
   '/state.js','/timeline.js','/studio.js','/quantities.js','/options.js','/insights.js','/workbench.js',
   '/recipe.js','/draft.js','/photo.js?v=dish-cover','/note-return.js','/import-limits.js','/video.js']
@@ -19,9 +19,9 @@ self.addEventListener('fetch',event=>{
     event.respondWith(fetch(event.request).catch(()=>caches.match(event.request)))
     return
   }
-  if(event.request.mode!=='navigate')return
-  event.respondWith(fetch(event.request).catch(()=>new Response(
-    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>瑶瑶小厨</title><body bgcolor="#f4fbcf"><h2>瑶瑶小厨暂时离线</h2><p>请联网后再点餐或接单。</p><a href="/">重新连接</a>',
+  if(event.request.mode!=='navigate'||!['/','/index.html'].includes(u.pathname))return
+  event.respondWith(fetch(event.request).then(r=>{if(!r.ok)throw Error();return r}).catch(()=>new Response(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>瑶瑶小厨</title><body bgcolor="#f4fbcf"><h2>瑶瑶小厨暂时离线</h2><p>请联网后再点餐或接单。</p><a href="/?resetNote=1">清除导入暂存并重试</a>',
     {headers:{'Content-Type':'text/html;charset=utf-8'}}
   )))
 })
