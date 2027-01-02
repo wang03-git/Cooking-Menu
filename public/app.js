@@ -78,17 +78,25 @@ function show(html){
   document.body.append($("#toast"))
   modal.innerHTML=button('close',icon('close'),'close','关闭')+html
   if(!modal.open)modal.showModal()
-  if(modal.querySelector('[list=categoryOptions]'))modal.insertAdjacentHTML('beforeend','<datalist id="categoryOptions">'+(state.catalog?.categories||[]).map(n=>'<option value="'+esc(n)+'"></option>').join('')+'</datalist>')
   modal.insertAdjacentHTML('beforeend','<div id="dialogClock"></div>')
-  modal.querySelectorAll('[name=subCategory]').forEach((el,i)=>{
-    const list=document.createElement('datalist'),parent=el.form.elements.category
-    list.id='subList'+i
-    el.setAttribute('list',list.id)
-    el.after(list)
-    const update=()=>list.innerHTML=childrenOf(parent.value.trim()).map(t=>'<option>'+esc(t)+'</option>').join('')
-    parent.oninput=()=>{el.value='';update()}
-    update()
-  })
+  for(const parent of modal.querySelectorAll(':is(#dish,.draft) select[name=category]')){
+    const form=parent.form,child=form.elements.subCategory
+    const reset=()=>{
+      child.innerHTML=categoryOptions(childrenOf(form.elements.newCategory.disabled?parent.value:form.elements.newCategory.value.trim()),'',true)
+      form.elements.newSubCategory.disabled=true
+      form.elements.newSubCategory.value=''
+    }
+    for(const picker of [parent,child]){
+      picker.onchange=()=>{
+        const input=picker.nextElementSibling
+        input.disabled=!picker.selectedOptions[0].hasAttribute('data-new')
+        input.value=''
+        if(picker===parent)reset()
+        if(!input.disabled)input.focus()
+      }
+    }
+    form.elements.newCategory.oninput=reset
+  }
   modal.scrollTop=0
 }
 let launch=new URLSearchParams(location.search),served=null
@@ -843,11 +851,20 @@ function importedMediaHtml(d){
     ${d.id&&remoteUrls.length?`<div class="thumbs">${remoteUrls.map((u,i)=>`<div class="thumb"><img src="${esc(proxyMedia(u,d,'image',i))}" alt="">${button('rmImg:'+i,'×','rm','移除图片')}</div>`).join('')}</div>`:''}
   </div>`
 }
+function categoryOptions(names,current,sub=false){
+  const options=new Set(names)
+  if(current)options.add(current)
+  return `<option value="">${sub?'未细分':'请选择分类'}</option>`+
+    [...options].map(n=>`<option value="${esc(n)}" ${current===n?'selected':''}>${esc(n)}</option>`).join('')+
+    `<option value="__new_category__" data-new>＋ 新增${sub?'二级':''}分类</option>`
+}
 function fields(d){
   const field=(k,t,n,area=false)=>`<label>${t}${area?`<textarea name="${k}" maxlength="${n}">${esc(d[k])}</textarea>`:`<input name="${k}" maxlength="${n}" value="${esc(d[k])}" ${k==='time'?'type="number" min="1" max="999"':''} ${k==='desc'?'':'required'}>`}</label>`
   const hasAutoCover=d.coverUrl||(state.media&&photos[d.coverIndex])||(!d.id&&d.images?.length)
-  return `${field('name','菜名',30)}<div class="pair"><label>分类<input list="categoryOptions" name="category" maxlength="10" value="${esc(d.category)}" required></label>${field('time','用时（分钟）',3)}</div>
-    <label>二级分类（可选）<input name="subCategory" maxlength="12" value="${esc(d.subCategory)}" placeholder="选择或填写细分"></label>
+  return `${field('name','菜名',30)}<div class="pair"><label>分类<select name="category" required>${categoryOptions(state.catalog.categories,d.category)}</select>
+      <input name="newCategory" aria-label="新增分类" placeholder="输入新分类" maxlength="10" required disabled></label>${field('time','用时（分钟）',3)}</div>
+    <label>二级分类（可选）<select name="subCategory">${categoryOptions(childrenOf(d.category),d.subCategory,true)}</select>
+      <input name="newSubCategory" aria-label="新增二级分类" placeholder="输入新二级分类" maxlength="12" required disabled></label>
     ${select('difficulty','难度',difficulty,d.difficulty??(d.time<=15?'快手':d.time>45?'大工程':'进阶'))}<label>可以帮忙的步骤<input name="help" maxlength="100" placeholder="第 1 步洗菜、第 4 步摆盘" value="${esc(d.help)}"></label>
     ${select('heat','辣度',heat,d.heat)}<label>特色标签（最多 8 个，用逗号分隔）<input name="tags" value="${esc(d.tags?.join('，'))}" placeholder="低脂，快手菜，私房招牌"></label>
     ${field('desc','简介',80)}${importedMediaHtml(d)}${coverChoices(d)}内置封面<label><input type="radio" name="pic" value="none" ${d.pic===null&&!d.coverUrl?'checked':''}> 清除封面</label><div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!hasAutoCover&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
@@ -877,10 +894,12 @@ document.addEventListener('input',e=>{
   if(form.matches('.draft')&&e.target.name==='name')duplicate(form)
 })
 async function payload(form,d){
-  const {photo,pic,active,name,category,time,desc,ingredients,steps,tags}=Object.fromEntries(new FormData(form))
+  const {photo,pic,active,name,time,desc,ingredients,steps,tags,...values}=Object.fromEntries(new FormData(form))
+  const category=(values.newCategory??values.category).trim()
+  const subCategory=(values.newSubCategory??values.subCategory).trim()
   const labels=tags.split(/[、,，]/).map(t=>t.trim()).filter(Boolean)
   if(labels.length>8||labels.some(t=>t.length>12))throw Error('标签最多 8 个，每个最多 12 字')
-  if(category.trim()==='全部')throw Error('请使用其他分类名称')
+  if(!category||category==='全部'||subCategory==='全部'||(values.newSubCategory!=null&&!subCategory))throw Error('请填写有效的分类名称')
   let coverUrl=pic==='custom'?d.coverUrl:''
   if(form.coverCanvas){
     const canvas=form.coverCanvas,revision=form.cropRevision
@@ -908,7 +927,7 @@ async function payload(form,d){
     if(images.length+photos.length>maxPhotos)throw Error('教程配图超过上限，请取消保留整批原图')
     for(const file of photos)images.push(file.url??=await upload(file.blob))
   }
-  return {subCategory:form.elements.subCategory.value,difficulty:form.elements.difficulty.value,help:form.elements.help.value,heat:form.elements.heat.value,tags:labels,id:d.id,revision:d.revision,name,category,time:+time,desc,ingredients,steps,active:!!active,
+  return {subCategory,difficulty:form.elements.difficulty.value,help:form.elements.help.value,heat:form.elements.heat.value,tags:labels,id:d.id,revision:d.revision,name,category,time:+time,desc,ingredients,steps,active:!!active,
     builtin:!photo?.size&&Number.isInteger(+pic)&&(!!d.builtin||form.changedPic===true),sauce:form.elements.sauce.value,pic:pic==='none'?null:Number.isInteger(+pic)?+pic:d.pic??0,coverUrl,images,videoUrl:d.videoUrl||'',sourceType:d.sourceType,sourceUrl:d.sourceUrl}
 }
 async function saveDish(form){
