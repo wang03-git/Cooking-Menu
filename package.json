@@ -1,1 +1,1 @@
-{"name":"kitty-kitchen","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node server.js","test":"node --test *.test.js sync/worker.test.js"},"dependencies":{"@block65/webcrypto-web-push":"^2.0.0","pinyin-pro":"^3.29.5"}}
+{"name":"kitty-kitchen","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"postinstall":"node webp.js","start":"node server.js","test":"node --test *.test.js sync/worker.test.js"},"dependencies":{"@block65/webcrypto-web-push":"^2.0.0","@jsquash/webp":"^2.1.1","pinyin-pro":"^3.29.5"}}

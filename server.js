@@ -28,11 +28,11 @@ const read=()=>JSON.parse(db.prepare('SELECT body FROM kitchen').get().body)
 const sessions=new Map(), attempts=new Map()
 const hash=value=>createHash('sha256').update(value).digest()
 const assets=new Map(readdirSync('public',{recursive:true,withFileTypes:true}).filter(d=>d.isFile()).map(d=>relative('public',join(d.parentPath,d.name))).map(file=>['/'+file,readFileSync('public/'+file)]))
-const types={svg:'image/svg+xml',shortcut:'application/octet-stream',html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
+const types={wasm:'application/wasm',svg:'image/svg+xml',shortcut:'application/octet-stream',html:'text/html',js:'text/javascript',css:'text/css',webmanifest:'application/manifest+json',png:'image/png',webp:'image/webp'}
 const server=createServer(async(req,res)=>{
   const path=req.url.split('?')[0]
   res.setHeader('Cache-Control','no-store')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: blob:; media-src 'self' blob: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   function send(data,status=200){
     res.writeHead(status,{'Content-Type':'application/json'})
     res.end(JSON.stringify(data))

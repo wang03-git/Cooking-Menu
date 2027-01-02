@@ -44,7 +44,7 @@ function validate(data){
   data.orders.forEach(order)
   valid(new Set(data.orders.map(o=>o.key)).size===data.orders.length)
   for(const row of [...t.weeks,...t.prices,...t.notes,...t.stock])valid(Number.isSafeInteger(row.revision)&&row.revision>=0)
-  for(const p of t.prices)valid(name(p.id)&&name(p.name)&&name(p.unit)&&qty(p.baseQty)&&p.baseQty>0&&(p.unitPrice===null||qty(p.unitPrice))&&['RM','¥'].includes(p.currency))
+  for(const p of t.prices)valid(name(p.id)&&name(p.name)&&(name(p.unit)||p.unit===''&&p.unitPrice===null)&&qty(p.baseQty)&&p.baseQty>0&&(p.unitPrice===null||qty(p.unitPrice))&&['RM','¥'].includes(p.currency))
   for(const p of t.stock)valid(name(p.name)&&p.id===normalize(p.name)&&name(p.unit)&&qty(p.qty)&&qty(p.min))
   for(const n of t.notes)valid(id(n.id)&&text(n.text)&&n.text.length<=3000)
   for(const w of t.weeks)valid(id(w.id)&&w.id>=18000&&w.id<=60000&&(w.id+3)%7===0&&array(w.meals)&&w.meals.length===21&&w.meals.every(ids))

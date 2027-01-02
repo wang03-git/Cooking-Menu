@@ -1,4 +1,4 @@
-import {recipe} from './recipe.js'
+import {recipe,cleanPrice} from './recipe.js'
 
 export const difficulty=['快手','进阶','大工程']
 export const events=['日常','生日','周年纪念','节日']
@@ -40,8 +40,20 @@ export function summarize(dishes){
   }
   return [...rows.values()]
 }
+const water=/^(?:水|清水|温水|冷水|热水|开水|冰水|饮用水|自来水|煮面水|淘米水)$/
+const protectedName=/^(?:生姜|生抽|老抽|熟油辣子|大葱|小葱|小米辣|嫩豆腐|老豆腐|冰糖|冷水鱼|老干妈|老酒|老醋|老鸭|老母鸡|嫩肉粉|鱼片|薯片|麦片|燕麦片|面片|花生碎|肉松|土豆泥|豆腐皮|菜花|西兰花|黄花菜|桂花|麻花|布丁|鸡精|粉丝|芝士片|面包片|培根片|海苔碎|巧克力碎|芥末)$/
+const pairs=new Map([['葱蒜','葱蒜'],['葱姜蒜','葱姜蒜'],['姜葱蒜','葱姜蒜'],['葱姜','葱姜'],['姜葱','葱姜']])
+export function materialNames(raw){
+  let name=cleanPrice(raw.replace(/\s/g,'')).replace(/新鲜|优质|精选|有机|现切|现磨|去骨|去皮|去核|去籽|带皮|切片|切丝|切丁|切块|切末|剁碎|拍碎|冰镇|常温|冷冻|解冻/g,'')
+  if(!protectedName.test(name))name=name.replace(/葱花$/,'葱').replace(/(.)(末|丝|段|片|丁|碎)$/,'$1')
+  if(!protectedName.test(name))name=name.replace(/^[嫩老](?=.)/,'')
+  if(!name||water.test(name))return []
+  if(name==='葱花香菜')return ['葱','香菜']
+  if(pairs.has(name))return [...pairs.get(name)]
+  return [name==='大蒜'?'蒜':name]
+}
 export function estimate(d,materials,inventory){
-  const totals=new Map(),missing=[],low=[]
+  const totals=new Map(),missing=new Map(),low=[]
   for(const i of summarize([d])){
     const key=normalize(i.name)
     const stock=inventory.get(key)
@@ -49,12 +61,17 @@ export function estimate(d,materials,inventory){
       const [u,f]=metric(stock.unit)
       if(stock.qty<=stock.min||(!i.unknown&&i.unit===u&&stock.qty*f<i.total))low.push(i.name)
     }
-    const p=materials.get(key)
+    const names=materialNames(i.name)
+    if(!names.length)continue
+    const p=materials.get(normalize(names[0]))
     const [unit,f]=metric(p?.unit||'')
-    if(p?.unitPrice==null||i.unknown||!unit||unit!==i.unit){missing.push(i.name);continue}
+    if(names.length>1||p?.unitPrice==null||i.unknown||!unit||unit!==i.unit){
+      for(const name of names)missing.set(normalize(name),name)
+      continue
+    }
     totals.set(p.currency,(totals.get(p.currency)||0)+i.total*p.unitPrice/(p.baseQty*f))
   }
-  return {cost:[...totals].map(([symbol,n])=>symbol+n.toFixed(2)).join(' + '),missing,low}
+  return {cost:[...totals].map(([symbol,n])=>symbol+n.toFixed(2)).join(' + '),missing:[...missing.values()],low}
 }
 export const presets={
   "主食": [

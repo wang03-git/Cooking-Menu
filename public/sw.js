@@ -1,6 +1,6 @@
 // Only public modules may enter this cache. Never intercept an API call.
-const cacheName='yaoyao-static-2.3'
-const modules=['/empty.svg','/app.js?v=2.3','/style.css?v=2.3','/layout.css?v=2.3',
+const cacheName='yaoyao-static-2.4'
+const modules=['/empty.svg','/app.js?v=2.4','/style.css?v=2.4','/layout.css?v=2.4',
   '/views/menu.js','/views/orders.js','/views/chef.js','/views/import.js','/views/manage.js',
   '/state.js','/timeline.js','/studio.js','/quantities.js','/options.js','/insights.js','/workbench.js',
   '/recipe.js','/draft.js','/photo.js?v=dish-cover','/note-return.js','/import-limits.js','/video.js']

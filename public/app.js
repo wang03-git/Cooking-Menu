@@ -15,7 +15,7 @@ import {maxPhotos} from './import-limits.js'
 import {readShare,noteUrl,rememberNote,pendingNote,forgetNote} from './note-return.js'
 import {charts,insights,ring,soundChoice} from './insights.js'
 import {recipe,similar} from './recipe.js'
-import {coverEditor,compress,upload,encode,cropDish} from './photo.js?v=dish-cover'
+import {coverEditor,compress,upload,encode,encodeCanvas} from './photo.js?v=dish-cover'
 import {readDraft,saveDraft} from './draft.js'
 import {modes,scenes,spice,portions,avoid} from './options.js'
 const $=s=>document.querySelector(s), modal=$('dialog')
@@ -798,15 +798,12 @@ function detailMedia(d){
   if(d.videoUrl){
     parts.push(`<video class="dish-video" controls playsinline webkit-playsinline preload="metadata" ${poster?`poster="${esc(poster)}"`:''} src="${esc(proxyMedia(d.videoUrl,d,'video',0))}"></video>`)
   }
-  if(d.images?.length&&(d.pic===null||d.builtin)){
-    if(!d.videoUrl)parts.push(pic(d))
-    parts.push('<div class="gallery">'+d.images.map((u,i)=>`<img class="real" loading="lazy" data-hide-err="1" src="${esc(proxyMedia(u,d,'image',i))}" alt="">`).join('')+'</div>')
-  }else if(d.images?.length>1){
-    const list=d.coverUrl&&!d.images.includes(d.coverUrl)?[d.coverUrl,...d.images]:d.images
-    parts.push(`<div class="gallery">${list.map((u,i)=>`<img class="real" loading="lazy" src="${esc(proxyMedia(u,d,'image',i))}" ${i===0?`data-fallback="${d.pic===null?'/empty.svg':'/'+d.pic+'.webp'}"`:'data-hide-err="1"'} alt="">`).join('')}</div>`)
-  }else if(!d.videoUrl){
-    parts.push(pic(d))
-  }
+  if(!d.videoUrl)parts.push(pic(d))
+  const gallery=d.images?.map((u,i)=>{
+    if(u===d.coverUrl||(!i&&!d.coverUrl&&!d.builtin&&d.pic!==null&&!d.videoUrl))return ''
+    return `<img class="real" loading="lazy" data-hide-err="1" src="${esc(proxyMedia(u,d,'image',i))}" alt="教程配图 ${i+1}">`
+  }).join('')
+  if(gallery)parts.push('<div class="gallery">'+gallery+'</div>')
   return parts.join('')
 }
 function detail(d,live){
@@ -826,17 +823,17 @@ function coverChoices(d){
   if(d.id||(!photos.length&&!remoteUrls.length&&!d.coverUrl))return ''
   const n=d.coverIndex
   const usePhotos=state.media&&photos.length>0
-  const caption=d.crop?'已选 · 成品实图裁剪':d.coverUrl?'已选 · 笔记原图':(usePhotos&&photos[n])?'已选 · 原图 '+(n+1):remoteUrls.length?'已选 · 链接图 '+((n>=0&&remoteUrls[n]?n:0)+1):'未匹配成品图，可手动选择'
+  const caption=d.coverUrl?'已选 · 笔记原图':(usePhotos&&photos[n])?'已选 · 原图 '+(n+1):remoteUrls.length?'已选 · 链接图 '+((n>=0&&remoteUrls[n]?n:0)+1):'未匹配成品图，可手动选择'
   const option=(value,src,label,checked)=>`<label>
     <input type="radio" name="pic" value="${value}" data-label="已选 · ${label}" ${checked?'checked':''}>
     <img src="${esc(src)}" loading="lazy" alt="${label}"><span>${label}</span></label>`
-  const defaultRemote=!d.crop&&!d.coverUrl&&!(usePhotos&&photos[n])?(n>=0&&remoteUrls[n]?n:0):-1
+  const defaultRemote=!d.coverUrl&&!(usePhotos&&photos[n])?(n>=0&&remoteUrls[n]?n:0):-1
   return `<div class="coverPick"><b>${caption}</b>
     <div class="photoChoices">
-    ${d.crop?option('crop',d.crop.preview,'成品实图裁剪',true):''}
-    ${usePhotos?photos.map((p,i)=>option('file:'+i,p.preview,'原图 '+(i+1),!d.crop&&i===n)).join(''):''}
+    ${usePhotos?photos.map((p,i)=>option('file:'+i,p.preview,'原图 '+(i+1),i===n)).join(''):''}
     ${remoteUrls.map((u,i)=>option('remote:'+i,proxyMedia(u,d,'image',i),'链接图 '+(i+1),i===defaultRemote)).join('')}
-    </div><small>${d.cropFailed?'裁剪失败，已保留原图。':''}请核对封面，点击图片可更换。</small></div>`
+    </div><small>点击原图可重新裁剪，请核对主体。</small>
+    ${usePhotos&&photos.length>1&&d.sourceType!=='video'?`<label><input type="checkbox" name="keepPhotos" checked> 将这批 ${photos.length} 张原图保存到本菜教程，双方可见</label>`:''}</div>`
 }
 function importedMediaHtml(d){
   const remoteUrls=Array.isArray(d.images)?d.images:[]
@@ -848,13 +845,13 @@ function importedMediaHtml(d){
 }
 function fields(d){
   const field=(k,t,n,area=false)=>`<label>${t}${area?`<textarea name="${k}" maxlength="${n}">${esc(d[k])}</textarea>`:`<input name="${k}" maxlength="${n}" value="${esc(d[k])}" ${k==='time'?'type="number" min="1" max="999"':''} ${k==='desc'?'':'required'}>`}</label>`
-  const hasAutoCover=d.coverUrl||d.crop||(state.media&&photos[d.coverIndex])||(!d.id&&d.images?.length)
+  const hasAutoCover=d.coverUrl||(state.media&&photos[d.coverIndex])||(!d.id&&d.images?.length)
   return `${field('name','菜名',30)}<div class="pair"><label>分类<input list="categoryOptions" name="category" maxlength="10" value="${esc(d.category)}" required></label>${field('time','用时（分钟）',3)}</div>
     <label>二级分类（可选）<input name="subCategory" maxlength="12" value="${esc(d.subCategory)}" placeholder="选择或填写细分"></label>
     ${select('difficulty','难度',difficulty,d.difficulty??(d.time<=15?'快手':d.time>45?'大工程':'进阶'))}<label>可以帮忙的步骤<input name="help" maxlength="100" placeholder="第 1 步洗菜、第 4 步摆盘" value="${esc(d.help)}"></label>
     ${select('heat','辣度',heat,d.heat)}<label>特色标签（最多 8 个，用逗号分隔）<input name="tags" value="${esc(d.tags?.join('，'))}" placeholder="低脂，快手菜，私房招牌"></label>
     ${field('desc','简介',80)}${importedMediaHtml(d)}${coverChoices(d)}内置封面<label><input type="radio" name="pic" value="none" ${d.pic===null&&!d.coverUrl?'checked':''}> 清除封面</label><div class="covers">${Array.from({length:9},(_,i)=>`<label><input type="radio" name="pic" value="${i}" ${!hasAutoCover&&d.pic===i?'checked':''}>${pic({pic:i})}</label>`).join('')}</div>
-    ${d.coverUrl?`<label class="original"><input type="radio" name="pic" value="custom" data-label="已选笔记原图" ${d.crop?'':'checked'}>${pic(d)} ${d.id?'保留原封面':'笔记原图'}</label>`:''}
+    ${d.coverUrl?`<label class="original"><input type="radio" name="pic" value="custom" data-label="已选笔记原图" checked>${pic(d)} ${d.id?'保留原封面':'笔记原图'}</label>`:''}
     ${state.media?'<label>更换为照片<input type="file" accept="image/*" name="photo"></label>':''}
     ${field('ingredients','食材和用量（如 鸡蛋 2 个）',1000,true)}${field('sauce','酱汁（选填）',500,true)}${field('steps','制作步骤（每行一步，注明火候和时间）',5000,true)}
     <p class="warn" role="status"></p>
@@ -885,16 +882,18 @@ async function payload(form,d){
   if(labels.length>8||labels.some(t=>t.length>12))throw Error('标签最多 8 个，每个最多 12 字')
   if(category.trim()==='全部')throw Error('请使用其他分类名称')
   let coverUrl=pic==='custom'?d.coverUrl:''
-  if(pic==='crop'&&!photo?.size)coverUrl=d.crop.url??=await upload(d.crop.blob)
-  if(photo?.size){
-    if(!form.coverBlob)throw Error('请先确认封面裁剪')
-    coverUrl=await upload(form.coverBlob)
-  }
-  if(pic?.startsWith('file:')&&!photo?.size){
+  if(form.coverCanvas){
+    const canvas=form.coverCanvas,revision=form.cropRevision
+    const blob=await encodeCanvas(canvas,true)
+    if(canvas!==form.coverCanvas||revision!==form.cropRevision)throw Error('封面已调整，请重新保存')
+    coverUrl=await upload(blob)
+  }else if(photo?.size)throw Error('请先确认封面裁剪')
+  else if(pic?.startsWith('file:')){
+    if(!form.original)throw Error('请等待裁剪完成或改选其他图片')
     const file=photos[Number(pic.split(':')[1])]
     coverUrl=file.url??=await upload(file.blob)
   }
-  if(pic?.startsWith('remote:')&&!photo?.size){
+  else if(pic?.startsWith('remote:')){
     const idx=Number(pic.split(':')[1])
     const remoteUrl=d.images?.[idx]
     if(remoteUrl&&state.media){
@@ -904,8 +903,13 @@ async function payload(form,d){
       }catch{}
     }
   }
+  const images=[...(d.images||[])]
+  if(form.elements.keepPhotos?.checked){
+    if(images.length+photos.length>maxPhotos)throw Error('教程配图超过上限，请取消保留整批原图')
+    for(const file of photos)images.push(file.url??=await upload(file.blob))
+  }
   return {subCategory:form.elements.subCategory.value,difficulty:form.elements.difficulty.value,help:form.elements.help.value,heat:form.elements.heat.value,tags:labels,id:d.id,revision:d.revision,name,category,time:+time,desc,ingredients,steps,active:!!active,
-    builtin:!photo?.size&&Number.isInteger(+pic)&&(!!d.builtin||form.changedPic===true),sauce:form.elements.sauce.value,pic:pic==='none'?null:Number.isInteger(+pic)?+pic:d.pic??0,coverUrl,images:d.images||[],videoUrl:d.videoUrl||'',sourceType:d.sourceType,sourceUrl:d.sourceUrl}
+    builtin:!photo?.size&&Number.isInteger(+pic)&&(!!d.builtin||form.changedPic===true),sauce:form.elements.sauce.value,pic:pic==='none'?null:Number.isInteger(+pic)?+pic:d.pic??0,coverUrl,images,videoUrl:d.videoUrl||'',sourceType:d.sourceType,sourceUrl:d.sourceUrl}
 }
 async function saveDish(form){
   if(!validate(form))return tell('请补全后上架，或取消上架暂存')
@@ -919,7 +923,6 @@ async function saveDish(form){
 }
 let drafts=[],photos=[]
 function clearPhotos(){
-  for(const d of drafts)if(d.crop)URL.revokeObjectURL(d.crop.preview)
   for(const photo of photos)if(photo.preview)URL.revokeObjectURL(photo.preview)
   photos=[]
 }
@@ -1087,22 +1090,8 @@ async function parseForm(form,retry=false,framesOnly=false){
     forgetNote()
     for(const photo of photos){photo.preview=URL.createObjectURL(photo.blob);delete photo.data}
     drafts=result.drafts
-    if(state.media){
-      msg.textContent='正在匹配菜品实图…'
-      for(const d of drafts){
-        if(!modal.open||!form.isConnected)return
-        if(!d.coverBox)continue
-        try{
-          let source=photos[d.coverIndex]?.blob
-          if(!source&&d.coverUrl){
-            const response=await fetch(d.coverUrl)
-            if(response.ok)source=await response.blob()
-          }
-          const blob=source&&await cropDish(source,d.coverBox)
-          if(!modal.open||!form.isConnected)return
-          if(blob)d.crop={blob,preview:URL.createObjectURL(blob)}
-        }catch{d.cropFailed=true}
-      }
+    if(state.media&&photos.length>1){
+      for(const d of drafts)if(!d.coverUrl&&!photos[d.coverIndex])d.coverIndex=0
     }
     if(modal.open&&form.isConnected)review(notice+result.warning)
   }catch(e){msg.textContent=e.message}
@@ -1122,7 +1111,25 @@ function review(warning){
       <div class="duplicate"></div>${fields({...d,active:!d.missing.length})}
       <b class="outcome"></b></form>`).join('')}
     <p id="summary" role="status"></p>${button('saveAll','保存选中菜品','primary')}`)
-  for(const form of document.querySelectorAll('.draft')){duplicate(form);validate(form)}
+  for(const form of document.querySelectorAll('.draft')){
+    duplicate(form);validate(form)
+    startCrop(form)
+  }
+}
+async function startCrop(form){
+  if(!state.media)return
+  const d=drafts[form.dataset.index],choice=form.elements.pic.value
+  if(!d)return
+  const local=choice.startsWith('file:'),index=Number(choice.split(':')[1])
+  if(!local&&!(choice==='custom'&&d.coverBox))return
+  const source=local?photos[index].blob:d.coverUrl
+  const request=form.cropRequest=Symbol()
+  try{
+    const file=local?source:await (await fetch(source)).blob()
+    if(form.cropRequest!==request||!form.isConnected||form.elements.pic.value!==choice||form.elements.photo.files.length)return
+    await coverEditor(form,file,!local||index===d.coverIndex?d.coverBox:null,true)
+    if(form.coverCanvas)form.querySelector('.coverPick b').textContent=local?'已选 · 原图 '+(index+1)+' · 自动裁剪':'已选 · 笔记实图 · 自动裁剪'
+  }catch{if(form.isConnected)form.querySelector('.coverPick b').textContent='取景失败，请重新选图'}
 }
 async function saveAll(){
   busy=true
@@ -1350,18 +1357,29 @@ document.addEventListener('click',e=>{
 document.addEventListener('toggle',e=>{
   if(e.target.matches?.('.shopping')&&e.target.isConnected)prepOpen=e.target.open
 },true)
+document.addEventListener('click',e=>{
+  if(e.target.matches('.draft [name=pic]:checked')&&e.target.form.original===e.target.value){
+    e.target.form.original=false
+    startCrop(e.target.form)
+  }
+})
 document.addEventListener('change',e=>{
   const form=e.target.closest('#dish,.draft')
   if(form&&['pic','photo'].includes(e.target.name)){
     form.querySelector('.cropEditor')?.remove()
-    form.coverBlob=null
-    if(e.target.name==='pic'){form.changedPic=true;if(form.elements.photo)form.elements.photo.value=''}
-    if(e.target.name==='photo'&&e.target.files[0])coverEditor(form,e.target.files[0]).catch(fail)
+    form.coverCanvas=null
+    form.original=false
+    if(e.target.name==='pic'){form.changedPic=true;if(form.elements.photo)form.elements.photo.value='';startCrop(form)}
+    if(e.target.name==='photo'&&e.target.files[0]){
+      const radio=form.querySelector('[name=pic]:checked')
+      if(radio)radio.checked=false
+      coverEditor(form,e.target.files[0]).catch(fail)
+    }
   }
   if(form&&['pic','photo'].includes(e.target.name)&&form.querySelector('.coverPick')){
     const chosen=form.querySelector('[name=pic]:checked')
     const caption=form.querySelector('.coverPick b')
-    caption.textContent=form.elements.photo.files.length?'将使用新上传的照片':chosen?.dataset.label||'已选内置封面'
+    caption.textContent=form.elements.photo?.files.length?'将使用新上传的照片':chosen?.dataset.label||'已选内置封面'
   }
   if(e.target.matches('[data-prep]')){
     const row=state.shopping[+e.target.dataset.prep]

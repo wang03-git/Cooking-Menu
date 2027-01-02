@@ -137,7 +137,6 @@ body:has(.top19){background:linear-gradient(165deg,#fffbed,transparent 390px),#f
 .adminRow{display:flex;flex-direction:row;align-items:center;gap:10px;padding:10px;margin-bottom:10px}
 .thumb{padding:0;background:#f7f1d8;border-radius:11px;flex:none}
 .thumb img{height:62px;width:62px;border-radius:11px;object-fit:contain}
-.thumb img.real{object-fit:cover}
 .adminRow .desc{min-width:0;flex:1}
 .desc small{display:block;font-size:12px}
 .adminRow h3{font-size:15px}
@@ -209,3 +208,5 @@ dialog[open]{position:fixed;inset:0;margin:auto;max-height:calc(92dvh - env(safe
 .festivalList [hidden]{display:none}
 .festivalList label{padding:7px}
 .festivalList{max-height:36dvh;overflow:auto}
+
+.cropEditor canvas{display:block;max-width:360px;margin:auto;height:auto}

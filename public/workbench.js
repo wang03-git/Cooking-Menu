@@ -2,13 +2,13 @@ import {weekKey} from './state.js'
 import {restoreView} from './studio.js'
 import {events,normalize} from './quantities.js'
 const date=day=>new Date(day*86400000).toISOString().slice(0,10)
-const units=['克','g','kg','斤','ml','L','个','颗','勺','份','瓶','袋']
+import {units} from './recipe.js'
 const unitList='<datalist id="units">'+units.map(u=>'<option>'+u+'</option>').join('')+'</datalist>'
 export function workbench({state,matches,esc,show,post,tell,select,modal}){
   const $=s=>modal.querySelector(s)
   const input=(key,label,value='',attrs='')=>`<label>${label}<input name="${key}" value="${esc(value)}" ${attrs}></label>`
   const num=(key,label,value,optional=false)=>input(key,label,value,`type="number" step="any" min="0" max="100000000" ${optional?'':'required'}`)
-  const unit=v=>input('unit','单位',v,'list="units" maxlength="12" required')
+  const unit=(v,required=true)=>input('unit','单位',v,'list="units" maxlength="12"'+(required?' required':''))
   const submit=label=>`<button class="primary">${label}</button>`
   const action=(key,label)=>`<button type="button" class="pill" data-work="${key}">${esc(label)}</button>`
   const choices=ids=>state.menu.filter(d=>d.active).map(d=>`<label><input type="checkbox" name="ids" value="${d.id}" ${ids.includes(d.id)?'checked':''}> ${esc(d.name)}</label>`).join('')
@@ -43,8 +43,8 @@ export function workbench({state,matches,esc,show,post,tell,select,modal}){
       $('#prices').innerHTML=prices.map((p,i)=>{
         if(scope&&!scope.includes(p.id)&&!scope.includes(normalize(p.name)))return ''
         const priced=p.unitPrice!=null
-        if(!normalize(p.name+p.id).includes(normalize(query))||status!=='全部'&&priced!==(status==='已定价'))return ''
-        return `<div class="line"><b>${esc(p.name)}</b>${action('price:'+i,priced?p.currency+p.unitPrice+' / '+p.baseQty+p.unit:'待定价 · '+p.unit)}</div>`
+        if(!normalize(p.name).includes(normalize(query))||status!=='全部'&&priced!==(status==='已定价'))return ''
+        return `<div class="line"><b>${esc(p.name)}</b>${action('price:'+i,priced?p.currency+p.unitPrice+' / '+p.baseQty+p.unit:p.unit?'待定价 · '+p.unit:'待定价')}</div>`
       }).join('')||'<p>没有匹配的物料，请核对是否已定价或需要调整单位</p>'
     }
     $('[name=search]').oninput=list
@@ -52,13 +52,14 @@ export function workbench({state,matches,esc,show,post,tell,select,modal}){
     list()
   }
   function price(p){
-    show(`<h2>物料定价</h2>${action('materials','返回价格单')}<p>配料名 · ${esc(p.id)} · ${p.updatedAt?new Date(p.updatedAt).toLocaleDateString():'尚未定价'}</p>
+    show(`<h2>物料定价</h2>${action('materials','返回价格单')}<p>配料名 · ${esc(p.name)} · ${p.updatedAt?new Date(p.updatedAt).toLocaleDateString():'尚未定价'}</p>
     <form>${input('name','显示名称',p.name,'required maxlength="1000"')}
-    <div class="pair">${num('baseQty','计价基准量',p.baseQty)}${unit(p.unit)}</div>
+    <div class="pair">${num('baseQty','计价基准量',p.baseQty)}${unit(p.unit,false)}</div>
     <div class="pair">${num('unitPrice','价格（留空待定）',p.unitPrice,true)}${select('currency','币种',['RM','¥'],p.currency)}</div>
     ${input('note','备注',p.note,'maxlength="120"')}${submit('保存定价')}</form>${unitList}`)
     bind(b=>{
       if(!(Number(b.baseQty)>0))return tell('基准量须大于零')
+      if(b.unitPrice!==''&&!b.unit.trim())return tell('请先填写计价单位')
       post('material',{...b,id:p.id,revision:p.revision,baseQty:+b.baseQty,unitPrice:b.unitPrice===''?null:+b.unitPrice},()=>tell('定价已保存'),next=>{if(next.role==='chef')run('materials')})
     })
   }

@@ -9,10 +9,17 @@ export async function compress(file){
   img.close()
   return encodeCanvas(canvas)
 }
-async function encodeCanvas(canvas){
+export async function encodeCanvas(canvas,cover=false){
   const convert=type=>new Promise(resolve=>canvas.toBlob(resolve,type,.8))
   let blob=await convert('image/webp')
-  if(blob?.type!=='image/webp')blob=await convert('image/jpeg')
+  if(blob?.type!=='image/webp'){
+    if(!cover)blob=await convert('image/jpeg')
+    else{
+      const {default:encodeWebP}=await import('./webp/encode.js')
+      const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height)
+      blob=new Blob([await encodeWebP(pixels,{quality:80})],{type:'image/webp'})
+    }
+  }
   if(!blob||blob.size>1040000)throw Error('请选用较小的图片')
   return blob
 }
@@ -37,61 +44,59 @@ export function cropRect(box,width,height){
   if(w<48||h<48||w*h>=width*height*.96)return null
   return [x,y,w,h]
 }
-export async function cropDish(blob,box){
-  const bitmap=await createImageBitmap(blob)
-  try{
-    const rect=cropRect(box,bitmap.width,bitmap.height)
-    if(!rect)return null
-    const canvas=document.createElement('canvas')
-    canvas.width=rect[2]
-    canvas.height=rect[3]
-    canvas.getContext('2d').drawImage(bitmap,...rect,0,0,canvas.width,canvas.height)
-    return await encodeCanvas(canvas)
-  }finally{bitmap.close()}
+// Ignore the outer strips and downweight monochrome text and corners.
+export function subject(pixels){
+  let sum=0,x=0,y=0,r=0
+  for(let j=5;j<59;j++)for(let i=5;i<59;i++){
+    const k=(64*j+i)*4,a=pixels[k],b=pixels[k+1],c=pixels[k+2]
+    const color=Math.max(a,b,c)-Math.min(a,b,c)
+    const weight=(color+Math.min(30,Math.abs(b-pixels[k+5])))*pixels[k+3]*
+      Math.max(0,1-((i-32)**2+(j-32)**2)/1152)
+    sum+=weight;x+=weight*i;y+=weight*j;r+=weight*(i*i+j*j)
+  }
+  if(!sum)return [.5,.5,.9]
+  x/=sum;y/=sum
+  const spread=Math.sqrt(Math.max(0,r/sum-x*x-y*y))
+  return [(x+.5)/64,(y+.5)/64,Math.min(.94,Math.max(.32,spread*3.5/64))]
 }
-
-// Local suggestion: choose the region with the strongest colour and texture.
-function focalPoint(img){
+function framing(img,region){
+  const rect=cropRect(region,img.width,img.height)
+  if(rect){
+    const [x,y,w,h]=rect
+    return [x+w/2,y+h/2,Math.max(w,h)*.96]
+  }
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=64
   const c=canvas.getContext('2d')
   c.drawImage(img,0,0,64,64)
-  const pixels=c.getImageData(0,0,64,64).data
-  let best=0,point=[.5,.5]
-  for(let y=8;y<=56;y+=4)for(let x=8;x<=56;x+=4){
-    let score=0
-    for(let j=y-8;j<y+8;j++)for(let i=x-8;i<x+8;i++){
-      const k=(64*j+i)*4,r=pixels[k],g=pixels[k+1],b=pixels[k+2]
-      score+=Math.max(r,g,b)-Math.min(r,g,b)+Math.abs(g-pixels[k+5]||0)
-    }
-    score*=1-((x-32)**2+(y-32)**2)/4096
-    if(score>best){best=score;point=[x/64,y/64]}
-  }
-  return point
+  const [x,y,size]=subject(c.getImageData(0,0,64,64).data)
+  return [x*img.width,y*img.height,size*Math.min(img.width,img.height)]
 }
 
-export async function coverEditor(form,file){
+export async function coverEditor(form,file,region,automatic=false){
   if(file.size>20000000)throw Error('图片过大，请选用 20 MB 内的照片')
   const input=form.elements.photo
   const box=document.createElement('div')
   box.className='cropEditor'
-  input.closest('label').after(box)
+  const anchor=form.querySelector('.coverPick')||input.closest('label')
+  anchor.after(box)
   box.textContent='正在定位主体…'
   let img
   try{img=await createImageBitmap(file)}catch{box.textContent='照片无法解码，请重新选择';return}
   if(!box.isConnected){img.close();return}
   box.innerHTML=`<canvas aria-label="封面取景，拖动照片或用方向键调整" tabindex="0"></canvas>
-    <small>已按画面色彩和纹理推荐取景。拖动照片调整位置，滑动缩放。</small>
+    <small>${automatic?"已自动裁剪，可直接保存。":"调整后请确认裁剪。"}拖动照片调整位置，滑动缩放。</small>
     <label>缩放<input type="range" min="1" max="6" step=".01" value="1.12"></label>
-    <div class="tools"><button type="button" class="pill">卡片比例</button>
-    <button type="button" class="pill">重新选图</button><button type="button" class="pill">确认裁剪</button></div>`
+    <div class="tools"><button type="button" class="pill">圆形 · 切换卡片比例</button>
+    <button type="button" class="pill">${automatic?"使用原图":"重新选图"}</button><button type="button" class="pill">确认裁剪</button></div>`
   const canvas=box.querySelector('canvas'),zoom=box.querySelector('input')
   const [ratio,again,confirm]=box.querySelectorAll('button')
-  const [fx,fy]=focalPoint(img)
-  let x=fx*img.width,y=fy*img.height,aspect=16/9,w,h,drag,revision=0
+  let [x,y,size]=framing(img,region)
+  let aspect=1,w,h,drag
+  zoom.value=Math.min(img.width,img.height)/size
   function paint(){
-    revision++
-    form.coverBlob=null
+    form.cropRevision=(form.cropRevision||0)+1
+    form.coverCanvas=automatic?canvas:null
     confirm.textContent='确认裁剪'
     w=Math.min(img.width,img.height*aspect)/+zoom.value
     h=w/aspect
@@ -99,10 +104,27 @@ export async function coverEditor(form,file){
     y=Math.max(h/2,Math.min(img.height-h/2,y))
     canvas.width=Math.max(1,Math.round(Math.min(1280,w)))
     canvas.height=Math.max(1,Math.round(canvas.width/aspect))
-    canvas.getContext('2d').drawImage(img,x-w/2,y-h/2,w,h,0,0,canvas.width,canvas.height)
+    const c=canvas.getContext('2d')
+    if(aspect===1){
+      const radius=canvas.width/2
+      c.arc(radius,radius,radius,0,Math.PI*2)
+      c.clip()
+    }
+    c.drawImage(img,x-w/2,y-h/2,w,h,0,0,canvas.width,canvas.height)
   }
-  ratio.onclick=()=>{aspect=aspect===1?16/9:1;ratio.textContent=aspect===1?'正方形 1:1':'卡片比例';paint()}
-  again.onclick=()=>input.click()
+  ratio.onclick=()=>{
+    aspect=aspect===1?16/9:1
+    ratio.textContent=aspect===1?'圆形 · 切换卡片比例':'卡片比例 · 切换圆形'
+    paint()
+  }
+  again.onclick=()=>{
+    if(!automatic)return input.click()
+    form.coverCanvas=null
+    form.original=form.elements.pic.value
+    box.remove()
+    img.close()
+    form.querySelector('.coverPick b').textContent=form.querySelector('[name=pic]:checked').dataset.label+' · 未裁剪'
+  }
   zoom.oninput=paint
   canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=e}
   canvas.onlostpointercapture=()=>{drag=null}
@@ -119,15 +141,10 @@ export async function coverEditor(form,file){
     y+=((e.key==='ArrowDown')-(e.key==='ArrowUp'))*h/40
     paint()
   }
-  confirm.onclick=async()=>{
-    const current=revision
-    try{
-      const blob=await encodeCanvas(canvas)
-      if(current!==revision||!box.isConnected)return
-      form.coverBlob=blob
-      confirm.textContent='已确认 ✓'
-    }catch(e){confirm.textContent=e.message}
+  confirm.onclick=()=>{
+    form.coverCanvas=canvas
+    confirm.textContent='已确认 ✓'
   }
   paint()
-  box.scrollIntoView({block:'nearest'})
+  if(!automatic)box.scrollIntoView({block:'nearest'})
 }
